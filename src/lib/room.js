@@ -22,7 +22,7 @@ export function joinRoom(game, { onMsg = () => {}, onPlayers = () => {} } = {}) 
     players = Object.values(ch.presenceState()).map((a) => a[0])
       .sort((a, b) => a.joined - b.joined || (a.id < b.id ? -1 : 1));
     const el = document.getElementById('players');
-    if (el) el.textContent = players.map((p) => (p.id === me.id ? `${p.name} (you)` : p.name)).join(' 💞 ') +
+    if (el && game !== 'lobby') el.textContent = players.map((p) => (p.id === me.id ? `${p.name} (you)` : p.name)).join(' 💞 ') +
       (players.length < 2 ? ' — send the link to your partner!' : '');
     onPlayers(players);
   });

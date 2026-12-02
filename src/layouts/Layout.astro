@@ -1,5 +1,7 @@
 ---
+import games from '../lib/games.js';
 const { title = 'Couple Games', game = false } = Astro.props;
+const here = Astro.url.pathname.replace(/\//g, '');
 ---
 <!doctype html>
 <html lang="en">
@@ -16,6 +18,14 @@ const { title = 'Couple Games', game = false } = Astro.props;
       <span>Room <b id="roomCode"></b></span>
       <span><button id="mute" aria-label="Toggle sound">🔊</button> <button id="copy">Copy link</button></span>
     </header>
+    <nav class="switch" aria-label="Switch game">
+      {games.map(([id, icon, name]) => (
+        <a class:list={['tab', { on: id === here }]} data-game={id} href={`/${id}`} title={name} aria-current={id === here ? 'page' : undefined}>
+          <span>{icon}</span><small>{name}</small>
+        </a>
+      ))}
+    </nav>
+    <div id="toast" class="toast" hidden></div>
   )}
   <main>
     {game && <h1>{title}</h1>}
@@ -24,13 +34,40 @@ const { title = 'Couple Games', game = false } = Astro.props;
   </main>
   {game && (
     <script>
-      import { room } from '../lib/room.js';
+      import { room, me, joinRoom } from '../lib/room.js';
+      import { sfx } from '../lib/fx.js';
+      import games from '../lib/games.js';
       document.getElementById('roomCode').textContent = room;
       (document.getElementById('home') as HTMLAnchorElement).href = '/?room=' + room;
       const mute = document.getElementById('mute');
       const showMute = () => { mute.textContent = localStorage.cgMute === '1' ? '🔇' : '🔊'; };
       showMute();
       mute.onclick = () => { localStorage.cgMute = localStorage.cgMute === '1' ? '0' : '1'; showMute(); };
+      // Lobby channel: tells your partner when you switch games so they can follow.
+      const lobby = joinRoom('lobby', {
+        onMsg(m) {
+          const g = games.find((x) => x[0] === m.game);
+          if (m.type !== 'go' || !g || location.pathname.includes(m.game)) return;
+          const t = document.getElementById('toast');
+          const who = lobby.players.find((p) => p.id === m.from)?.name || 'Your partner';
+          t.innerHTML = `💞 <b></b> went to ${g[1]} ${g[2]} <button>Join</button> <button class="x" aria-label="Dismiss">✕</button>`;
+          t.querySelector('b').textContent = who;
+          t.querySelector('button').onclick = () => go(m.game);
+          (t.querySelector('.x') as HTMLElement).onclick = () => { t.hidden = true; };
+          t.hidden = false;
+          sfx.good();
+        },
+      });
+      function go(game) {
+        lobby.send('go', { game });
+        const main = document.querySelector('main');
+        main.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-30px)' }], { duration: 200, fill: 'forwards' })
+          .onfinish = () => { location.href = `/${game}?room=${room}`; };
+      }
+      document.querySelectorAll<HTMLAnchorElement>('.tab').forEach((a) => {
+        a.href += '?room=' + room;
+        a.onclick = (e) => { e.preventDefault(); if (!a.classList.contains('on')) { sfx.tap(); go(a.dataset.game); } };
+      });
       document.getElementById('copy').onclick = async (e) => {
         await navigator.clipboard.writeText(location.href);
         (e.target as HTMLElement).textContent = 'Copied!';
@@ -54,6 +91,18 @@ const { title = 'Couple Games', game = false } = Astro.props;
   .bar { display:flex; gap:12px; justify-content:space-between; align-items:center; padding:8px 16px; background:var(--card); }
   .bar button { padding: 6px 12px; }
   .players { color: var(--mute); margin-bottom: 12px; }
+  .switch { display:flex; gap:6px; justify-content:center; padding:8px; background:#22142f; overflow-x:auto; }
+  .tab { display:flex; flex-direction:column; align-items:center; padding:6px 10px; border-radius:12px; text-decoration:none; color:var(--mute); transition: transform .15s, background .15s; }
+  .tab span { font-size: 26px; transition: transform .2s; }
+  .tab small { font-size: 11px; white-space: nowrap; }
+  .tab:hover span { transform: scale(1.2) rotate(-8deg); }
+  @media (max-width: 520px) { .tab small { display: none; } .tab { padding: 6px 14px; } }
+  .tab.on { background: var(--card); color: var(--text); outline: 2px solid var(--pink); }
+  .tab.on span { animation: pulse 1.6s infinite; }
+  .toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--card); border:2px solid var(--pink); border-radius:16px; padding:10px 14px; z-index:10; box-shadow:0 8px 30px #0008; animation: toastin .35s cubic-bezier(.2,1.4,.4,1); white-space:nowrap; }
+  .toast button { padding:6px 12px; margin-left:6px; }
+  .toast .x { background:transparent; color:var(--mute); }
+  @keyframes toastin { from { transform: translate(-50%, 120%); opacity: 0; } }
   .card { background: var(--card); border-radius: 16px; padding: 16px; margin: 12px 0; }
   .row { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
   canvas { max-width: 100%; touch-action: none; border-radius: 12px; }

@@ -1,74 +1,165 @@
-import { joinRoom, me, nameOf } from './room.js';
-import { sfx, bump } from './fx.js';
+import { joinRoom, me } from './room.js';
+import { sfx, bump, confetti } from './fx.js';
 
-// Shared engine for guess games. Host makes questions; everyone answers; +1 per correct answer.
-// question = { round, options: [string], answer: index, ...media }
-export function quiz(game, { makeQuestion, showMedia }) {
+export const TIME = 20000; // ms per round
+// Faster correct answer = more points: 1000 instantly, down to 100 at the buzzer.
+export const points = (correct, ms) => (correct ? Math.round(1000 - 900 * Math.min(Math.max(ms, 0), TIME) / TIME) : 0);
+
+// Shared engine for guess games. Host picks theme + rounds, then makes questions.
+// Host decides when a round is revealed (both answered or time up) and sends everyone the same picks,
+// so scores stay identical on both screens.
+// makeQuestion(used) -> { options: [string], answer: index, ...media }
+export function quiz(game, { makeQuestion, showMedia, onReveal = () => {} }) {
   const $ = (id) => document.getElementById(id);
-  let q = null, scores = {}, picks = {};
+  let q = null, scores = {}, picks = {}, revealed = false, over = true, t0 = 0, timeout;
+  const used = new Set();
+
   const r = joinRoom(game, {
     onPlayers() {
       renderScores();
-      $('host').hidden = !r.isHost();
-      $('wait').hidden = r.isHost() || !!q;
-      if (r.isHost() && q) r.send('state', { q, scores, picks }); // catch up a late joiner
+      showSetup();
+      if (r.isHost() && q) { r.send('state', { q, scores, picks, revealed, over }); if (!revealed) checkAll(); }
     },
     onMsg(m) {
-      if (m.type === 'q') setQ(m.q);
-      if (m.type === 'state' && (!q || q.round !== m.q.round)) { scores = m.scores; setQ(m.q); picks = m.picks; renderPicks(); }
-      if (m.type === 'guess') guess(m.from, m.round, m.i);
+      if (m.type === 'q') setQ(m.q, m.scores);
+      if (m.type === 'state' && (!q || q.round !== m.q.round)) {
+        setQ(m.q, m.scores);
+        picks = m.picks;
+        renderStatus();
+        if (m.revealed) { revealed = true; markButtons(); }
+        if (m.over) finish();
+      }
+      if (m.type === 'guess' && q && m.round === q.round && !revealed) {
+        picks[m.from] ??= m.p;
+        renderStatus();
+        sfx.tap();
+        if (r.isHost()) checkAll();
+      }
+      if (m.type === 'reveal' && q && m.round === q.round) reveal(m.picks);
     },
   });
 
-  function setQ(nq) {
-    q = nq; picks = {};
-    $('wait').hidden = true;
+  function showSetup() {
+    $('setup').hidden = !r.isHost() || !over;
+    $('wait').hidden = r.isHost() || !over;
+  }
+
+  function setQ(nq, sc) {
+    q = nq; scores = sc || scores; picks = {}; revealed = false; over = false;
+    t0 = performance.now();
+    showSetup();
+    $('results').hidden = true;
+    $('play').hidden = false;
+    $('roundNo').textContent = `Round ${q.round} / ${q.total}`;
+    bump($('roundNo'));
     sfx.start();
     showMedia(q, $('media'));
     $('options').replaceChildren(...q.options.map((t, i) => {
       const b = document.createElement('button');
       b.textContent = t;
       b.style.animation = `popin .3s ${i * 70}ms both`;
-      b.onclick = () => { if (picks[me.id] == null) { r.send('guess', { round: q.round, i }); guess(me.id, q.round, i); } };
+      b.onclick = () => pick(i);
       return b;
     }));
-    renderPicks();
+    const bar = $('bar');
+    bar.style.transition = 'none';
+    bar.style.width = '100%';
+    bar.offsetWidth; // restart the countdown bar
+    bar.style.transition = `width ${TIME}ms linear`;
+    bar.style.width = '0%';
+    renderStatus(); renderScores();
+    clearTimeout(timeout);
+    if (r.isHost()) timeout = setTimeout(hostReveal, TIME);
   }
 
-  function guess(id, round, i) {
-    if (!q || round !== q.round || picks[id] != null) return;
-    picks[id] = i;
-    if (i === q.answer) scores[id] = (scores[id] || 0) + 1;
-    if (id === me.id) (i === q.answer ? sfx.good : sfx.bad)();
-    else sfx.tap();
-    renderPicks(); renderScores();
+  function pick(i) {
+    if (!q || revealed || picks[me.id]) return;
+    picks[me.id] = { i, pts: points(i === q.answer, performance.now() - t0) };
+    r.send('guess', { round: q.round, p: picks[me.id] });
+    sfx.tap();
+    markButtons(); renderStatus();
+    if (r.isHost()) checkAll();
   }
 
-  function renderPicks() {
-    const mine = picks[me.id];
+  const checkAll = () => r.players.length && r.players.every((p) => picks[p.id]) && hostReveal();
+
+  function hostReveal() {
+    if (revealed) return;
+    r.send('reveal', { round: q.round, picks });
+    reveal(picks);
+  }
+
+  function reveal(pk) {
+    if (revealed) return;
+    revealed = true; picks = pk;
+    clearTimeout(timeout);
+    const bar = $('bar');
+    bar.style.width = getComputedStyle(bar).width; // freeze the bar
+    for (const [id, p] of Object.entries(picks)) scores[id] = (scores[id] || 0) + p.pts;
+    markButtons(); renderStatus(); renderScores();
+    (picks[me.id]?.pts ? sfx.good : sfx.bad)();
+    onReveal(q, $('media'));
+    const round = q.round;
+    setTimeout(() => {
+      if (!q || q.round !== round) return;
+      if (round >= q.total) finish();
+      else if (r.isHost()) next();
+    }, 3000);
+  }
+
+  async function next() {
+    try {
+      const nq = { ...(await makeQuestion(used)), round: (q?.round || 0) + 1, total: q?.total || +$('rounds').value };
+      r.send('q', { q: nq, scores });
+      setQ(nq);
+    } catch (e) {
+      over = true; showSetup();
+      $('status').textContent = '⚠️ ' + e.message;
+    }
+  }
+
+  function finish() {
+    over = true;
+    clearTimeout(timeout);
+    const ranked = [...r.players].sort((a, b) => (scores[b.id] || 0) - (scores[a.id] || 0));
+    const tie = ranked.length > 1 && (scores[ranked[0].id] || 0) === (scores[ranked[1].id] || 0);
+    $('play').hidden = true;
+    $('results').hidden = false;
+    $('results').innerHTML = `<h2>${tie ? "🤝 It's a tie!" : '🏆 <span></span> wins!'}</h2>` +
+      ranked.map((p, i) => `<p class="rank" style="animation-delay:${i * 150}ms">${['🥇', '🥈'][i] || '🎖️'} <b></b> ${scores[p.id] || 0}</p>`).join('');
+    if (!tie) $('results').querySelector('h2 span').textContent = ranked[0].name;
+    $('results').querySelectorAll('.rank b').forEach((b, i) => { b.textContent = ranked[i].name; });
+    if (tie || ranked[0]?.id === me.id) { sfx.win(); confetti(); } else sfx.bad();
+    showSetup();
+  }
+
+  function markButtons() {
+    const mine = picks[me.id]?.i;
     [...$('options').children].forEach((b, i) => {
-      b.disabled = mine != null;
-      b.className = mine == null ? '' : i === q.answer ? 'right' : i === mine ? 'wrong' : '';
+      b.disabled = mine != null || revealed;
+      b.className = !revealed ? (i === mine ? 'chosen' : '') : i === q.answer ? 'right' : i === mine ? 'wrong' : '';
     });
-    $('status').textContent = r.players.map((p) =>
-      picks[p.id] == null ? `${p.name}: thinking…` : `${p.name}: ${mine == null && p.id !== me.id ? 'answered!' : picks[p.id] === q.answer ? '✅' : '❌'}`
-    ).join('   ');
+  }
+
+  function renderStatus() {
+    $('status').replaceChildren(...r.players.map((p) => {
+      const s = document.createElement('span');
+      const pk = picks[p.id];
+      s.textContent = !pk ? `${p.name}: thinking…` : !revealed ? `${p.name}: locked in 🔒` : `${p.name}: ${pk.pts ? `✅ +${pk.pts}` : '❌ +0'}`;
+      if (revealed) s.className = 'gain';
+      return s;
+    }));
   }
 
   function renderScores() {
-    const text = r.players.map((p) => `${nameOf(r.players, p.id)} ${scores[p.id] || 0}`).join('  ·  ');
+    const text = r.players.map((p) => `${p.name} ${scores[p.id] || 0}`).join('  ·  ');
     if ($('scores').textContent !== text) { $('scores').textContent = text; bump($('scores')); }
   }
 
-  $('next').onclick = async () => {
-    $('next').disabled = true;
-    try {
-      const nq = { ...(await makeQuestion()), round: (q?.round || 0) + 1 };
-      r.send('q', { q: nq });
-      setQ(nq);
-    } catch (e) {
-      $('status').textContent = '⚠️ ' + e.message;
-    }
-    $('next').disabled = false;
+  $('go').onclick = async () => {
+    $('go').disabled = true;
+    used.clear(); scores = {}; q = null;
+    await next();
+    $('go').disabled = false;
   };
 }

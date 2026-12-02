@@ -1,16 +1,33 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import Quiz from '../components/Quiz.astro';
+const themes = {
+  Genre: [['Pop', 'pop hits'], ['K-pop', 'k-pop'], ['T-pop', 'thai pop'], ['Rock', 'rock'], ['Hip-hop', 'hip hop'], ['R&B', 'r&b'], ['Luk thung', 'ลูกทุ่ง'], ['EDM', 'edm'], ['Anime', 'anime'], ['Disney', 'disney']],
+  Era: [['80s', '80s hits'], ['90s', '90s hits'], ['2000s', '2000s hits'], ['2010s', '2010s hits'], ['2020s', '2020s hits']],
+};
 ---
 <Layout title="🎵 Guess the Song" game>
   <Quiz>
-    <input id="term" value="Taylor Swift" placeholder="Artist or genre (e.g. BNK48, K-pop)" aria-label="Artist or genre" />
+    <h3>Pick a theme</h3>
+    {Object.entries(themes).map(([group, list]) => (
+      <div class="chips"><b>{group}:</b>{list.map(([label, term]) => <button data-term={term}>{label}</button>)}</div>
+    ))}
+    <div class="chips"><b>Artist:</b>
+      <input id="term" value="pop hits" placeholder="Type an artist, e.g. Taylor Swift, BNK48" aria-label="Artist or search term" />
+    </div>
   </Quiz>
 </Layout>
 
 <script>
   import { quiz } from '../lib/quiz.js';
   import { shuffle } from '../lib/room.js';
+
+  const term = document.getElementById('term') as HTMLInputElement;
+  const chips = [...document.querySelectorAll<HTMLButtonElement>('.chips button')];
+  const mark = () => chips.forEach((c) => c.classList.toggle('on', c.dataset.term === term.value));
+  chips.forEach((c) => { c.onclick = () => { term.value = c.dataset.term; mark(); }; });
+  term.oninput = mark;
+  mark();
 
   // iTunes Search has no CORS headers, so use its JSONP callback.
   const jsonp = (url) => new Promise((res, rej) => {
@@ -23,23 +40,29 @@ import Quiz from '../components/Quiz.astro';
   });
 
   const cache = {};
-  async function makeQuestion() {
-    const term = (document.getElementById('term') as HTMLInputElement).value.trim() || 'pop';
-    cache[term] ||= (await jsonp(`https://itunes.apple.com/search?media=music&entity=song&limit=100&country=TH&term=${encodeURIComponent(term)}`))
-      .results.filter((t) => t.previewUrl);
-    const byName = new Map(cache[term].map((t) => [t.trackName.replace(/\s*[\(\[].*$/, ''), t]));
-    if (byName.size < 4) throw new Error('Not enough songs for that search — try another');
-    const [pick, ...decoys] = shuffle([...byName.keys()]).slice(0, 4);
-    const t = byName.get(pick);
-    const options = shuffle([pick, ...decoys]);
-    return { options, answer: options.indexOf(pick), url: t.previewUrl, art: t.artworkUrl100, artist: t.artistName };
+  async function makeQuestion(used) {
+    const t = term.value.trim() || 'pop hits';
+    if (!cache[t]) {
+      const res = (await jsonp(`https://itunes.apple.com/search?media=music&entity=song&limit=200&country=TH&term=${encodeURIComponent(t)}`)).results;
+      const byLabel = new Map();
+      for (const x of res) if (x.previewUrl) byLabel.set(`${x.trackName.replace(/\s*[\(\[].*$/, '')} – ${x.artistName}`, x);
+      cache[t] = byLabel;
+    }
+    const all = [...cache[t].keys()];
+    if (all.length < 4) throw new Error('Not enough songs for that theme — try another');
+    let fresh = all.filter((k) => !used.has(k));
+    if (!fresh.length) { used.clear(); fresh = all; } // ran out: allow repeats
+    const label = shuffle(fresh)[0];
+    used.add(label);
+    const options = shuffle([label, ...shuffle(all.filter((k) => k !== label)).slice(0, 3)]);
+    return { options, answer: options.indexOf(label), url: cache[t].get(label).previewUrl, art: cache[t].get(label).artworkUrl100 };
   }
 
   let audio;
   function showMedia(q, el) {
     audio?.pause();
     audio = new Audio(q.url);
-    el.innerHTML = `<div style="font-size:64px">🎧</div><p>Round ${q.round}</p>`;
+    el.innerHTML = `<div class="disc">🎧</div>`;
     const b = document.createElement('button');
     b.textContent = '▶ Play clip';
     b.onclick = () => { audio.currentTime = 0; audio.play(); };
@@ -47,5 +70,19 @@ import Quiz from '../components/Quiz.astro';
     audio.play().catch(() => {}); // autoplay may be blocked until a tap
   }
 
-  quiz('song', { makeQuestion, showMedia });
+  function onReveal(q, el) {
+    const img = new Image();
+    img.src = q.art;
+    img.alt = 'Album cover';
+    img.className = 'cover';
+    el.querySelector('.disc').replaceWith(img);
+  }
+
+  quiz('song', { makeQuestion, showMedia, onReveal });
 </script>
+
+<style is:global>
+  .disc { font-size: 64px; display: inline-block; animation: pulse 1s infinite; }
+  .cover { width: 100px; height: 100px; border-radius: 12px; animation: popin .4s both; display: block; margin: 0 auto 8px; }
+  #setup h3 { margin: 4px 0; }
+</style>

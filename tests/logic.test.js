@@ -40,4 +40,7 @@ pool.judge(s, [0], { A: 'a', B: 'b' });
 assert.equal(s.turn, 'B');
 pool.judge(s, [8], { A: 'a', B: 'b' });
 assert.equal(s.winner, 'A'); // B sank 8 early
+// quiz: faster correct answers score more
+const { points } = await import('../src/lib/quiz.js');
+assert.deepEqual([points(true, 0), points(true, 10000), points(true, 20000), points(false, 0)], [1000, 550, 100, 0]);
 console.log('all logic checks passed');

@@ -1,0 +1,118 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+<Layout title="🎱 8-Ball Pool" game>
+  <p id="info" class="info">Waiting for 2 players…</p>
+  <canvas id="c" width="800" height="400"></canvas>
+  <p style="color:var(--mute)">Your turn: drag back from anywhere and release to shoot (further = harder).</p>
+  <button id="reset" hidden>New game</button>
+</Layout>
+
+<style>
+  .info { font-size: 20px; font-weight: 700; min-height: 1.4em; }
+</style>
+
+<script>
+  import { joinRoom, me } from '../lib/room.js';
+  import { W, H, BR, PR, CUSHION, POCKETS, rack, tick, moving, judge, kind } from '../lib/pool.js';
+
+  const COL = ['#fff', '#f5c518', '#1f5fd1', '#e0322f', '#6a2fb8', '#f07f1a', '#1f8a4c', '#8a1f2b', '#111'];
+  const cv = document.getElementById('c') as HTMLCanvasElement, ctx = cv.getContext('2d');
+  let s = null, rolling = false, potted = [], shooter = null, drag = null;
+
+  const names = () => Object.fromEntries(r.players.map((p) => [p.id, p.name]));
+  const myTurn = () => s && !s.winner && !rolling && s.turn === me.id;
+
+  const r = joinRoom('pool', {
+    onPlayers(ps) {
+      document.getElementById('reset').hidden = !r.isHost();
+      if (r.isHost() && ps.length >= 2 && !s) newGame();
+      else if (r.isHost() && s && !rolling) r.send('state', { s });
+      info();
+    },
+    onMsg(m) {
+      if (m.type === 'shot') shoot(m.vx, m.vy, m.from);
+      if (m.type === 'state') { s = m.s; rolling = false; info(); }
+    },
+  });
+
+  function newGame() {
+    const [a, b] = r.players;
+    if (!b) return;
+    s = { balls: rack(), turn: a.id, other: b.id, groups: {}, winner: null, msg: `${a.name} breaks!` };
+    r.send('state', { s });
+    info();
+  }
+  document.getElementById('reset').onclick = newGame;
+
+  function info() {
+    const g = s?.groups[me.id];
+    document.getElementById('info').textContent = !s ? 'Waiting for 2 players…'
+      : `${s.msg}${g ? `  ·  You: ${g}s` : ''}${myTurn() ? '  ·  🟢 Your turn' : ''}`;
+  }
+
+  function shoot(vx, vy, from) {
+    Object.assign(s.balls[0], { vx, vy });
+    rolling = true; potted = []; shooter = from;
+    info();
+  }
+
+  function frame() {
+    if (s && rolling) {
+      for (let i = 0; i < 3; i++) potted.push(...tick(s.balls));
+      if (!moving(s.balls)) {
+        rolling = false;
+        if (shooter === me.id) { judge(s, potted, names()); r.send('state', { s }); }
+        info();
+      }
+    }
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  function draw() {
+    ctx.fillStyle = '#5b3a1e'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#17784a'; ctx.fillRect(CUSHION - 8, CUSHION - 8, W - 2 * CUSHION + 16, H - 2 * CUSHION + 16);
+    ctx.fillStyle = '#000';
+    POCKETS.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, PR, 0, 7); ctx.fill(); });
+    if (!s) return;
+    for (const b of s.balls) {
+      if (b.in) continue;
+      const c = COL[b.n % 8 || (b.n === 8 ? 8 : 0)];
+      ctx.fillStyle = kind(b.n) === 'stripe' ? '#fff' : c;
+      ctx.beginPath(); ctx.arc(b.x, b.y, BR, 0, 7); ctx.fill();
+      if (kind(b.n) === 'stripe') { ctx.save(); ctx.clip(); ctx.fillStyle = c; ctx.fillRect(b.x - BR, b.y - BR / 2, BR * 2, BR); ctx.restore(); }
+      if (b.n) { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(b.x, b.y, 5, 0, 7); ctx.fill();
+        ctx.fillStyle = '#000'; ctx.font = 'bold 7px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(b.n, b.x, b.y + .5); }
+    }
+    const cue = s.balls[0];
+    if (drag && myTurn()) {
+      const [vx, vy, p] = power();
+      ctx.strokeStyle = '#fff'; ctx.setLineDash([6, 6]); ctx.beginPath();
+      ctx.moveTo(cue.x, cue.y); ctx.lineTo(cue.x + vx * 25, cue.y + vy * 25); ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle = '#e8c07d'; ctx.lineWidth = 6; ctx.beginPath(); // cue stick behind the ball
+      ctx.moveTo(cue.x - (vx / p) * (BR + 6 + p * 4), cue.y - (vy / p) * (BR + 6 + p * 4));
+      ctx.lineTo(cue.x - (vx / p) * (BR + 200 + p * 4), cue.y - (vy / p) * (BR + 200 + p * 4)); ctx.stroke(); ctx.lineWidth = 1;
+    }
+  }
+
+  // Pull-back aiming: shot goes from the pointer through the cue ball.
+  function power() {
+    const cue = s.balls[0], dx = cue.x - drag.x, dy = cue.y - drag.y, d = Math.hypot(dx, dy) || 1;
+    const p = Math.min(d, 220) / 220 * 16;
+    return [(dx / d) * p, (dy / d) * p, p || 0.01];
+  }
+  const pt = (e) => { const rc = cv.getBoundingClientRect(); return { x: (e.clientX - rc.left) * W / rc.width, y: (e.clientY - rc.top) * H / rc.height }; };
+  cv.onpointerdown = (e) => { if (myTurn()) { drag = pt(e); cv.setPointerCapture(e.pointerId); } };
+  cv.onpointermove = (e) => { if (drag) drag = pt(e); };
+  cv.onpointerup = () => {
+    if (!drag || !myTurn()) return (drag = null);
+    const [vx, vy, p] = power();
+    drag = null;
+    if (p < 1) return; // too soft: treat as cancel
+    r.send('shot', { vx, vy });
+    shoot(vx, vy, me.id);
+  };
+
+  frame();
+</script>

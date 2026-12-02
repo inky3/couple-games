@@ -1,0 +1,14 @@
+<div id="scores" class="scores"></div>
+<div class="row" style="align-items:center">
+  <span id="timer" class="timer">⏱ —</span>
+  <button id="start" hidden>Start race ▶</button>
+</div>
+<p id="result" class="result"></p>
+<slot />
+<p style="color:var(--mute)">Host presses Start. You both get the same board — highest score when time runs out wins.</p>
+
+<style is:global>
+  .scores { font-size: 22px; font-weight: 700; }
+  .timer { font-size: 20px; min-width: 90px; }
+  .result { font-size: 26px; font-weight: 800; color: var(--pink); min-height: 1.2em; margin: 6px; }
+</style>

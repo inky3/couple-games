@@ -1,0 +1,51 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Quiz from '../components/Quiz.astro';
+---
+<Layout title="🎵 Guess the Song" game>
+  <Quiz>
+    <input id="term" value="Taylor Swift" placeholder="Artist or genre (e.g. BNK48, K-pop)" aria-label="Artist or genre" />
+  </Quiz>
+</Layout>
+
+<script>
+  import { quiz } from '../lib/quiz.js';
+  import { shuffle } from '../lib/room.js';
+
+  // iTunes Search has no CORS headers, so use its JSONP callback.
+  const jsonp = (url) => new Promise((res, rej) => {
+    const cb = 'it' + Math.random().toString(36).slice(2);
+    const s = document.createElement('script');
+    window[cb] = (d) => { delete window[cb]; s.remove(); res(d); };
+    s.onerror = () => rej(new Error('Could not reach iTunes'));
+    s.src = `${url}&callback=${cb}`;
+    document.head.append(s);
+  });
+
+  const cache = {};
+  async function makeQuestion() {
+    const term = (document.getElementById('term') as HTMLInputElement).value.trim() || 'pop';
+    cache[term] ||= (await jsonp(`https://itunes.apple.com/search?media=music&entity=song&limit=100&country=TH&term=${encodeURIComponent(term)}`))
+      .results.filter((t) => t.previewUrl);
+    const byName = new Map(cache[term].map((t) => [t.trackName.replace(/\s*[\(\[].*$/, ''), t]));
+    if (byName.size < 4) throw new Error('Not enough songs for that search — try another');
+    const [pick, ...decoys] = shuffle([...byName.keys()]).slice(0, 4);
+    const t = byName.get(pick);
+    const options = shuffle([pick, ...decoys]);
+    return { options, answer: options.indexOf(pick), url: t.previewUrl, art: t.artworkUrl100, artist: t.artistName };
+  }
+
+  let audio;
+  function showMedia(q, el) {
+    audio?.pause();
+    audio = new Audio(q.url);
+    el.innerHTML = `<div style="font-size:64px">🎧</div><p>Round ${q.round}</p>`;
+    const b = document.createElement('button');
+    b.textContent = '▶ Play clip';
+    b.onclick = () => { audio.currentTime = 0; audio.play(); };
+    el.append(b);
+    audio.play().catch(() => {}); // autoplay may be blocked until a tap
+  }
+
+  quiz('song', { makeQuestion, showMedia });
+</script>

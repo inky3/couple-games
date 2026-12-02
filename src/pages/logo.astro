@@ -1,0 +1,36 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Quiz from '../components/Quiz.astro';
+---
+<Layout title="🏷️ Guess the Logo" game>
+  <Quiz />
+</Layout>
+
+<style is:global>
+  #media img { width: 160px; height: 160px; background: #fff; border-radius: 24px; padding: 20px; transition: filter 12s linear; }
+</style>
+
+<script>
+  import { quiz } from '../lib/quiz.js';
+  import { shuffle } from '../lib/room.js';
+  import brands from '../lib/brands.js';
+
+  function makeQuestion() {
+    const picks = shuffle([...brands]).slice(0, 4);
+    const [slug, name] = picks[0];
+    const options = shuffle(picks.map((b) => b[1]));
+    return { slug, options, answer: options.indexOf(name) };
+  }
+
+  function showMedia(q, el) {
+    el.innerHTML = `<p>Round ${q.round}</p>`;
+    const img = new Image();
+    img.alt = 'Mystery logo';
+    img.src = `https://cdn.simpleicons.org/${q.slug}`;
+    img.style.filter = 'blur(18px)';
+    img.onload = () => requestAnimationFrame(() => requestAnimationFrame(() => { img.style.filter = 'blur(0)'; }));
+    el.append(img);
+  }
+
+  quiz('logo', { makeQuestion, showMedia });
+</script>

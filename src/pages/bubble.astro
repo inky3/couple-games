@@ -1,0 +1,94 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Race from '../components/Race.astro';
+---
+<Layout title="🦖 Dino Bubble" game>
+  <Race>
+    <canvas id="c" width="360" height="560" style="background:#120a1b;width:360px"></canvas>
+    <p style="color:var(--mute)">Aim and tap to shoot. A new row drops every 6 shots.</p>
+  </Race>
+</Layout>
+
+<script>
+  import { race } from '../lib/race.js';
+  import { R, ROWS, COLS, newBoard, pos, snap, place, addRow, lost, colorsLeft } from '../lib/bubble.js';
+
+  const PAL = ['#ff5fa2', '#ffd23f', '#3ddc97', '#4da6ff', '#b57bff'];
+  const W = COLS * 2 * R, SX = W / 2, SY = 520;
+  const cv = document.getElementById('c') as HTMLCanvasElement, ctx = cv.getContext('2d');
+  let b = null, rand, cur, next, shot = null, aim = -Math.PI / 2, shots = 0, score = 0, state = 'idle';
+
+  const pick = () => { const cs = colorsLeft(b); return cs.length ? cs[Math.floor(rand() * cs.length)] : 0; };
+
+  function ball(x, y, c) {
+    ctx.fillStyle = PAL[c];
+    ctx.beginPath(); ctx.arc(x, y, R - 1, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.35)';
+    ctx.beginPath(); ctx.arc(x - 4, y - 4, 4, 0, 7); ctx.fill();
+  }
+
+  function frame() {
+    ctx.clearRect(0, 0, W, cv.height);
+    ctx.strokeStyle = '#ff5d5d55'; ctx.beginPath(); ctx.moveTo(0, R + (ROWS - 1) * R * Math.sqrt(3) - R); ctx.lineTo(W, R + (ROWS - 1) * R * Math.sqrt(3) - R); ctx.stroke();
+    if (b) {
+      b.g.forEach((row, r) => row.forEach((v, c) => v != null && ball(...pos(b, r, c), v)));
+      if (state === 'play') {
+        ctx.setLineDash([4, 6]); ctx.strokeStyle = '#fff6'; ctx.beginPath();
+        ctx.moveTo(SX, SY); ctx.lineTo(SX + Math.cos(aim) * 120, SY + Math.sin(aim) * 120); ctx.stroke(); ctx.setLineDash([]);
+      }
+      if (shot) { step(); shot && ball(shot.x, shot.y, cur); } else if (state === 'play') ball(SX, SY, cur);
+      if (state === 'play') { ball(SX + 50, SY + 18, next); }
+    }
+    ctx.font = '40px serif'; ctx.textAlign = 'center'; ctx.fillText('🦖', SX - 50, SY + 18);
+    if (state === 'lost') { ctx.fillStyle = '#fff'; ctx.font = 'bold 28px system-ui'; ctx.fillText('💥 Boom! Wait for time…', SX, 300); }
+    requestAnimationFrame(frame);
+  }
+
+  function step() {
+    for (let i = 0; i < 4; i++) {
+      shot.x += shot.vx; shot.y += shot.vy;
+      if (shot.x < R || shot.x > W - R) { shot.vx *= -1; shot.x = Math.min(W - R, Math.max(R, shot.x)); }
+      const hit = shot.y <= R || b.g.some((row, r) => row.some((v, c) => {
+        if (v == null) return false;
+        const [px, py] = pos(b, r, c);
+        return (px - shot.x) ** 2 + (py - shot.y) ** 2 < (2 * R * 0.85) ** 2;
+      }));
+      if (hit) return land();
+    }
+  }
+
+  function land() {
+    const cell = snap(b, shot.x, shot.y);
+    shot = null;
+    if (!cell) return end();
+    const { popped, dropped } = place(b, ...cell, cur);
+    score += popped * 10 + dropped * 20;
+    if (!colorsLeft(b).length) { score += 500; b = newBoard(rand); } // cleared the board
+    if (++shots % 6 === 0 && addRow(b, rand)) return end();
+    if (lost(b)) return end();
+    game.setScore(score);
+    cur = colorsLeft(b).includes(next) ? next : pick();
+    next = pick();
+  }
+
+  const end = () => { state = 'lost'; game.setScore(score); };
+
+  const toAngle = (e) => {
+    const rc = cv.getBoundingClientRect();
+    const x = (e.clientX - rc.left) * (W / rc.width), y = (e.clientY - rc.top) * (cv.height / rc.height);
+    return Math.max(-Math.PI + 0.15, Math.min(-0.15, Math.atan2(y - SY, x - SX)));
+  };
+  cv.onpointermove = (e) => { aim = toAngle(e); };
+  cv.onpointerup = (e) => {
+    if (state !== 'play' || shot) return;
+    aim = toAngle(e);
+    shot = { x: SX, y: SY, vx: Math.cos(aim) * 3, vy: Math.sin(aim) * 3 };
+  };
+
+  const game = race('bubble', {
+    seconds: 120,
+    start(r) { rand = r; b = newBoard(rand); shots = score = 0; shot = null; cur = pick(); next = pick(); state = 'play'; },
+    stop() { if (state === 'play') state = 'idle'; shot = null; },
+  });
+  frame();
+</script>

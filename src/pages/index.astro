@@ -1,0 +1,53 @@
+---
+import Layout from '../layouts/Layout.astro';
+const games = [
+  ['song', '🎵', 'Guess the Song', '30-second clips — who knows it first?'],
+  ['logo', '🏷️', 'Guess the Logo', 'Blurry brand logos slowly come into focus'],
+  ['pool', '🎱', '8-Ball Pool', 'Take turns, pot your balls, sink the 8'],
+  ['bubble', '🦖', 'Dino Bubble', 'Shoot bubbles, match 3 — race for points'],
+  ['match3', '🍓', 'Fruit Crush', 'Swap fruits, make combos — race for points'],
+];
+---
+<Layout title="Couple Games 💞">
+  <h1>Couple Games 💞</h1>
+  <div class="card">
+    <div class="row">
+      <input id="name" placeholder="Your name" maxlength="16" aria-label="Your name" />
+      <input id="room" placeholder="Room code" maxlength="8" aria-label="Room code" style="width:140px;text-transform:uppercase" />
+      <button id="new">New room</button>
+    </div>
+    <p style="color:var(--mute)">Same room code = same room. Share the link with your partner.</p>
+  </div>
+  <div class="grid">
+    {games.map(([id, icon, name, desc]) => (
+      <a class="game" data-game={id} href={`/${id}`}>
+        <span class="icon">{icon}</span><b>{name}</b><small>{desc}</small>
+      </a>
+    ))}
+  </div>
+</Layout>
+
+<style>
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; }
+  .game { background:var(--card); border-radius:16px; padding:20px; text-decoration:none; color:var(--text); display:flex; flex-direction:column; gap:6px; transition:transform .15s; }
+  .game:hover { transform: translateY(-3px); outline: 2px solid var(--pink); }
+  .icon { font-size: 44px; }
+  small { color: var(--mute); }
+</style>
+
+<script>
+  const $ = (id) => document.getElementById(id) as HTMLInputElement;
+  const code = () => Math.random().toString(36).slice(2, 7).toUpperCase();
+  $('name').value = localStorage.cgName || '';
+  $('room').value = new URLSearchParams(location.search).get('room') || localStorage.cgRoom || code();
+  $('new').onclick = () => { $('room').value = code(); };
+  document.querySelectorAll<HTMLAnchorElement>('.game').forEach((a) => a.addEventListener('click', (e) => {
+    e.preventDefault();
+    const room = $('room').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!$('name').value.trim()) { $('name').focus(); $('name').placeholder = 'Type your name first 💕'; return; }
+    if (!room) { $('room').focus(); return; }
+    localStorage.cgName = $('name').value.trim();
+    localStorage.cgRoom = room;
+    location.href = `/${a.dataset.game}?room=${room}`;
+  }));
+</script>

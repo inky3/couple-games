@@ -1,0 +1,65 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Race from '../components/Race.astro';
+---
+<Layout title="🍓 Fruit Crush" game>
+  <Race>
+    <div id="board" class="board"></div>
+  </Race>
+</Layout>
+
+<style is:global>
+  .board { display:grid; grid-template-columns:repeat(8,1fr); gap:4px; max-width:440px; margin:12px auto; }
+  .board button { aspect-ratio:1; font-size:clamp(20px,6vw,34px); padding:0; background:var(--card); transition:transform .15s; }
+  .board button.sel { outline:3px solid var(--pink); transform:scale(1.1); }
+  .board button.pop { transform:scale(0); }
+</style>
+
+<script>
+  import { race } from '../lib/race.js';
+  import { N, newBoard, findMatches, collapse } from '../lib/match3.js';
+  import { sleep } from '../lib/room.js';
+
+  const FRUITS = ['🍓', '🍋', '🍇', '🍊', '🫐', '🍏'];
+  const el = document.getElementById('board');
+  let g = null, rand, sel = null, busy = true, over = true, score = 0;
+
+  function draw(hit = new Set()) {
+    el.replaceChildren(...g.flatMap((row, r) => row.map((k, c) => {
+      const b = document.createElement('button');
+      b.textContent = FRUITS[k];
+      b.ariaLabel = `row ${r + 1} column ${c + 1}`;
+      if (sel && sel[0] === r && sel[1] === c) b.className = 'sel';
+      if (hit.has(`${r},${c}`)) b.className = 'pop';
+      b.onclick = () => tap(r, c);
+      return b;
+    })));
+  }
+
+  async function tap(r, c) {
+    if (busy) return;
+    if (!sel) { sel = [r, c]; return draw(); }
+    const [r0, c0] = sel;
+    sel = null;
+    if (Math.abs(r - r0) + Math.abs(c - c0) !== 1) return draw();
+    busy = true;
+    const swap = () => ([g[r][c], g[r0][c0]] = [g[r0][c0], g[r][c]]);
+    swap(); draw();
+    let hit = findMatches(g);
+    if (!hit.size) { await sleep(200); swap(); draw(); }
+    for (let combo = 1; hit.size && !over; combo++) {
+      await sleep(150); draw(hit); await sleep(200);
+      score += hit.size * 10 * combo;
+      game.setScore(score);
+      collapse(g, hit, rand);
+      draw();
+      hit = findMatches(g);
+    }
+    busy = over; // stays locked if the race ended mid-cascade
+  }
+
+  const game = race('match3', {
+    start(r) { rand = r; g = newBoard(rand); score = 0; sel = null; busy = over = false; draw(); },
+    stop() { busy = over = true; },
+  });
+</script>

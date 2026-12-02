@@ -1,0 +1,57 @@
+---
+const { title = 'Couple Games', game = false } = Astro.props;
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>{title}</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💞</text></svg>" />
+</head>
+<body>
+  {game && (
+    <header class="bar">
+      <a id="home" href="/">← Games</a>
+      <span>Room <b id="roomCode"></b></span>
+      <button id="copy">Copy link</button>
+    </header>
+  )}
+  <main>
+    {game && <h1>{title}</h1>}
+    {game && <div id="players" class="players">Waiting for players…</div>}
+    <slot />
+  </main>
+  {game && (
+    <script>
+      import { room } from '../lib/room.js';
+      document.getElementById('roomCode').textContent = room;
+      (document.getElementById('home') as HTMLAnchorElement).href = '/?room=' + room;
+      document.getElementById('copy').onclick = async (e) => {
+        await navigator.clipboard.writeText(location.href);
+        (e.target as HTMLElement).textContent = 'Copied!';
+      };
+    </script>
+  )}
+</body>
+</html>
+
+<style is:global>
+  :root { --bg:#1b1026; --card:#2a1a3d; --pink:#ff5fa2; --text:#fbefff; --mute:#b9a3cc; --ok:#3ddc97; --bad:#ff5d5d; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.4 system-ui, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 16px; text-align: center; }
+  h1 { margin: 8px 0; }
+  a { color: var(--pink); }
+  button, input { font: inherit; border-radius: 12px; border: 0; padding: 10px 16px; }
+  button { background: var(--pink); color: #fff; cursor: pointer; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  input { background: var(--card); color: var(--text); border: 2px solid #4a3463; }
+  .bar { display:flex; gap:12px; justify-content:space-between; align-items:center; padding:8px 16px; background:var(--card); }
+  .bar button { padding: 6px 12px; }
+  .players { color: var(--mute); margin-bottom: 12px; }
+  .card { background: var(--card); border-radius: 16px; padding: 16px; margin: 12px 0; }
+  .row { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
+  canvas { max-width: 100%; touch-action: none; border-radius: 12px; }
+  [hidden] { display: none !important; }
+</style>

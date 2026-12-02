@@ -1,0 +1,20 @@
+<div id="scores" class="scores"></div>
+<div class="card">
+  <div id="media"></div>
+  <p id="wait">Waiting for the host to start…</p>
+  <div id="options" class="opts"></div>
+  <p id="status" class="status"></p>
+</div>
+<div id="host" class="row" hidden>
+  <slot />
+  <button id="next">Next round ▶</button>
+</div>
+
+<style is:global>
+  .scores { font-size: 22px; font-weight: 700; }
+  .opts { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; }
+  .opts button { background:#4a3463; min-height:56px; }
+  .opts button.right { background: var(--ok); opacity: 1; }
+  .opts button.wrong { background: var(--bad); opacity: 1; }
+  .status { color: var(--mute); white-space: pre-wrap; }
+</style>

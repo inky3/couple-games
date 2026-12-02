@@ -27,8 +27,8 @@ import Layout from '../layouts/Layout.astro';
   const r = joinRoom('pool', {
     onPlayers(ps) {
       document.getElementById('reset').hidden = !r.isHost();
-      if (r.isHost() && ps.length >= 2 && !s) newGame();
-      else if (r.isHost() && s && !rolling) r.send('state', { s });
+      if (s && !rolling) r.send('state', { s }); // anyone with the table shares it (covers the host reloading)
+      else if (r.isHost() && ps.length >= 2 && !s) setTimeout(() => !s && newGame(), 1200); // wait for a shared table first
       info();
     },
     onMsg(m) {

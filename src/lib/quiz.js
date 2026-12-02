@@ -22,7 +22,9 @@ export function quiz(game, { makeQuestion, showMedia, onReveal = () => {}, revea
       if (r.isHost() && q && !over) checkVotes();
       clearTimeout(timeout); // host may have changed: only the host runs the round timer
       if (r.isHost() && q && !revealed && !over) timeout = setTimeout(hostReveal, Math.max(0, TIME - (performance.now() - t0)));
-      if (r.isHost() && q) { r.send('state', { q, scores, picks, revealed, over }); if (!revealed) checkAll(); }
+      // Anyone who has the game shares it, so a player (even the host) who reloads gets it back.
+      if (q) r.send('state', { q, scores, picks, revealed, over });
+      if (r.isHost() && q && !revealed && !over) checkAll();
     },
     onMsg(m) {
       if (m.type === 'q') setQ(m.q, m.scores);
@@ -30,8 +32,8 @@ export function quiz(game, { makeQuestion, showMedia, onReveal = () => {}, revea
         setQ(m.q, m.scores);
         picks = m.picks;
         renderStatus();
-        if (m.revealed) { revealed = true; markButtons(); }
         if (m.over) finish();
+        else if (m.revealed) { revealed = true; clearTimeout(timeout); markButtons(); afterReveal(); }
       }
       if (m.type === 'guess' && q && m.round === q.round && !revealed) {
         picks[m.from] ??= m.p;
@@ -143,6 +145,10 @@ export function quiz(game, { makeQuestion, showMedia, onReveal = () => {}, revea
     markButtons(); renderStatus(); renderScores();
     (picks[me.id]?.pts ? sfx.good : sfx.bad)();
     onReveal(q, $('media'));
+    afterReveal();
+  }
+
+  function afterReveal() {
     const round = q.round;
     setTimeout(() => {
       if (over || !q || q.round !== round) return;

@@ -47,7 +47,9 @@ export function joinRoom(game, { onMsg = () => {}, onPlayers = () => {} } = {}) 
   ch.on('presence', { event: 'sync' }, () => {
     players = Object.values(ch.presenceState()).map((a) => a[0])
       .sort((a, b) => a.joined - b.joined || (a.id < b.id ? -1 : 1));
-    if (game !== 'lobby' && hostId() === me.id) send('host', { id: me.id }); // tell newcomers who hosts
+    // Only a host that was explicitly promoted re-announces, and only once someone else is here to hear it
+    // (a player who briefly sees only themselves must not grab the crown).
+    if (game !== 'lobby' && localStorage[key] === me.id && players.length > 1) send('host', { id: me.id });
     render();
     onPlayers(players);
   });

@@ -88,9 +88,9 @@ const themes = {
   function onReveal(q, el) {
     const a = audio;
     a.play().catch(() => {});
-    setTimeout(() => {
-      const fade = setInterval(() => { a.volume = Math.max(0, a.volume - 0.1); if (!a.volume) { clearInterval(fade); a.pause(); } }, 50);
-    }, 4500);
+    // Fade over the last 0.5s, counting our own steps: iPhone ignores audio.volume, so never wait on it.
+    let v = 1;
+    setTimeout(() => { const f = setInterval(() => { v -= 0.1; if (v > 0) a.volume = v; else { clearInterval(f); a.pause(); } }, 50); }, 4500);
     const img = new Image();
     img.src = q.art;
     img.alt = 'Album cover';

@@ -96,7 +96,11 @@ export function quiz(game, { makeQuestion, showMedia, onReveal = () => {}, revea
     showMedia(q, $('media'));
     $('options').replaceChildren(...q.options.map((t, i) => {
       const b = document.createElement('button');
-      b.textContent = t;
+      const [main, sub] = t.split('\n'); // "Song\nArtist" -> title on top, artist below
+      const strong = document.createElement('strong');
+      strong.textContent = main;
+      b.append(strong);
+      if (sub) { const small = document.createElement('small'); small.textContent = sub; b.append(small); }
       b.style.animation = `popin .3s ${i * 70}ms both`;
       b.onclick = () => pick(i);
       return b;

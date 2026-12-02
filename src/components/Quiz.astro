@@ -35,7 +35,9 @@
   .err { color: var(--bad); min-height: 1em; margin: 6px 0 0; }
   .roundno { font-weight: 700; color: var(--mute); }
   .opts { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; }
-  .opts button { background:#4a3463; min-height:56px; }
+  .opts button { background:#4a3463; min-height:56px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; }
+  .opts button strong { font-size: 17px; line-height: 1.2; }
+  .opts button small { font-size: 13px; font-weight: 500; color: #e9c8ff; opacity: .85; }
   .opts button.chosen { background: #7a4fa3; outline: 2px solid var(--text); opacity: 1; }
   .opts button.right { background: var(--ok); opacity: 1; animation: pulse .5s 2 !important; }
   .opts button.wrong { background: var(--bad); opacity: 1; animation: shake .3s 2 !important; }

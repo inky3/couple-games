@@ -54,9 +54,12 @@ const themes = {
     if (!t) { artist.focus(); throw new Error('Type an artist first'); }
     if (!cache[key]) {
       const by = theme ? '' : '&attribute=artistTerm'; // artist mode: only songs by that artist
-      const res = (await jsonp(`https://itunes.apple.com/search?media=music&entity=song&limit=200&country=TH${by}&term=${encodeURIComponent(t)}`)).results;
+      const qs = `term=${encodeURIComponent(t)}${by}`;
+      // Our proxy first; direct JSONP as a fallback (e.g. local dev without the API route).
+      const res = (await fetch(`/api/itunes?${qs}`).then((r) => (r.ok ? r.json() : Promise.reject()))
+        .catch(() => jsonp(`https://itunes.apple.com/search?media=music&entity=song&limit=200&country=TH&${qs}`))).results;
       const byLabel = new Map();
-      for (const x of res) if (x.previewUrl) byLabel.set(`${x.trackName.replace(/\s*[\(\[].*$/, '')} – ${x.artistName}`, x);
+      for (const x of res) if (x.previewUrl) byLabel.set(`${x.trackName.replace(/\s*[\(\[].*$/, '')}\n${x.artistName}`, x);
       cache[key] = byLabel;
     }
     const all = [...cache[key].keys()];

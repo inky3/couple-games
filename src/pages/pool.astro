@@ -14,11 +14,12 @@ import Layout from '../layouts/Layout.astro';
 
 <script>
   import { joinRoom, me } from '../lib/room.js';
+  import { sfx, confetti } from '../lib/fx.js';
   import { W, H, BR, PR, CUSHION, POCKETS, rack, tick, moving, judge, kind } from '../lib/pool.js';
 
   const COL = ['#fff', '#f5c518', '#1f5fd1', '#e0322f', '#6a2fb8', '#f07f1a', '#1f8a4c', '#8a1f2b', '#111'];
   const cv = document.getElementById('c') as HTMLCanvasElement, ctx = cv.getContext('2d');
-  let s = null, rolling = false, potted = [], shooter = null, drag = null;
+  let s = null, rolling = false, potted = [], shooter = null, drag = null, rings = [], lastHit = 0, wasMine = false, seenWinner = null;
 
   const names = () => Object.fromEntries(r.players.map((p) => [p.id, p.name]));
   const myTurn = () => s && !s.winner && !rolling && s.turn === me.id;
@@ -47,19 +48,35 @@ import Layout from '../layouts/Layout.astro';
 
   function info() {
     const g = s?.groups[me.id];
+    if (myTurn() && !wasMine) sfx.tap();
+    wasMine = myTurn();
+    if (s?.winner && s.winner !== seenWinner) {
+      seenWinner = s.winner;
+      if (s.winner === me.id) { sfx.win(); confetti(['🎱', '🎉', '💖', '✨']); } else sfx.bad();
+    }
+    if (!s?.winner) seenWinner = null;
     document.getElementById('info').textContent = !s ? 'Waiting for 2 players…'
       : `${s.msg}${g ? `  ·  You: ${g}s` : ''}${myTurn() ? '  ·  🟢 Your turn' : ''}`;
   }
 
   function shoot(vx, vy, from) {
     Object.assign(s.balls[0], { vx, vy });
+    sfx.cue(Math.hypot(vx, vy));
     rolling = true; potted = []; shooter = from;
     info();
   }
 
   function frame() {
     if (s && rolling) {
-      for (let i = 0; i < 3; i++) potted.push(...tick(s.balls));
+      for (let i = 0; i < 3; i++) {
+        const now = tick(s.balls, (p) => { if (performance.now() - lastHit > 40) { lastHit = performance.now(); sfx.click(p); } });
+        for (const n of now) {
+          const b = s.balls.find((x) => x.n === n);
+          rings.push({ x: b.x, y: b.y, life: 1 });
+          sfx.pocket();
+        }
+        potted.push(...now);
+      }
       if (!moving(s.balls)) {
         rolling = false;
         if (shooter === me.id) { judge(s, potted, names()); r.send('state', { s }); }
@@ -75,6 +92,11 @@ import Layout from '../layouts/Layout.astro';
     ctx.fillStyle = '#17784a'; ctx.fillRect(CUSHION - 8, CUSHION - 8, W - 2 * CUSHION + 16, H - 2 * CUSHION + 16);
     ctx.fillStyle = '#000';
     POCKETS.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, PR, 0, 7); ctx.fill(); });
+    rings = rings.filter((g) => (g.life -= 0.03) > 0);
+    for (const g of rings) {
+      ctx.strokeStyle = `rgba(255,95,162,${g.life})`; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(g.x, g.y, PR + (1 - g.life) * 30, 0, 7); ctx.stroke(); ctx.lineWidth = 1;
+    }
     if (!s) return;
     for (const b of s.balls) {
       if (b.in) continue;

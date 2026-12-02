@@ -11,12 +11,13 @@ import Race from '../components/Race.astro';
 
 <script>
   import { race } from '../lib/race.js';
+  import { sfx } from '../lib/fx.js';
   import { R, ROWS, COLS, newBoard, pos, snap, place, addRow, lost, colorsLeft } from '../lib/bubble.js';
 
   const PAL = ['#ff5fa2', '#ffd23f', '#3ddc97', '#4da6ff', '#b57bff'];
   const W = COLS * 2 * R, SX = W / 2, SY = 520;
   const cv = document.getElementById('c') as HTMLCanvasElement, ctx = cv.getContext('2d');
-  let b = null, rand, cur, next, shot = null, aim = -Math.PI / 2, shots = 0, score = 0, state = 'idle';
+  let b = null, rand, cur, next, shot = null, aim = -Math.PI / 2, shots = 0, score = 0, state = 'idle', parts = [], hop = 0;
 
   const pick = () => { const cs = colorsLeft(b); return cs.length ? cs[Math.floor(rand() * cs.length)] : 0; };
 
@@ -39,7 +40,13 @@ import Race from '../components/Race.astro';
       if (shot) { step(); shot && ball(shot.x, shot.y, cur); } else if (state === 'play') ball(SX, SY, cur);
       if (state === 'play') { ball(SX + 50, SY + 18, next); }
     }
-    ctx.font = '40px serif'; ctx.textAlign = 'center'; ctx.fillText('🦖', SX - 50, SY + 18);
+    parts = parts.filter((p) => (p.life -= 0.03) > 0);
+    for (const p of parts) {
+      p.x += p.vx; p.y += p.vy; p.vy += 0.3;
+      ctx.globalAlpha = p.life; ball(p.x, p.y, p.c); ctx.globalAlpha = 1;
+    }
+    hop *= 0.85;
+    ctx.font = '40px serif'; ctx.textAlign = 'center'; ctx.fillText('🦖', SX - 50, SY + 18 - hop);
     if (state === 'lost') { ctx.fillStyle = '#fff'; ctx.font = 'bold 28px system-ui'; ctx.fillText('💥 Boom! Wait for time…', SX, 300); }
     requestAnimationFrame(frame);
   }
@@ -61,7 +68,14 @@ import Race from '../components/Race.astro';
     const cell = snap(b, shot.x, shot.y);
     shot = null;
     if (!cell) return end();
+    const had = b.g.flatMap((row, r) => row.flatMap((v, c) => (v != null ? [[r, c, v]] : [])));
     const { popped, dropped } = place(b, ...cell, cur);
+    for (const [r, c, v] of had) if (b.g[r][c] == null) {
+      const [x, y] = pos(b, r, c);
+      parts.push({ x, y, c: v, life: 1, vx: (Math.random() - 0.5) * 4, vy: -Math.random() * 3 });
+    }
+    if (popped) sfx.pop(Math.min(popped, 6)); else sfx.tap();
+    if (dropped) setTimeout(sfx.good, 120);
     score += popped * 10 + dropped * 20;
     if (!colorsLeft(b).length) { score += 500; b = newBoard(rand); } // cleared the board
     if (++shots % 6 === 0 && addRow(b, rand)) return end();
@@ -71,7 +85,7 @@ import Race from '../components/Race.astro';
     next = pick();
   }
 
-  const end = () => { state = 'lost'; game.setScore(score); };
+  const end = () => { state = 'lost'; sfx.bad(); game.setScore(score); };
 
   const toAngle = (e) => {
     const rc = cv.getBoundingClientRect();
@@ -83,11 +97,12 @@ import Race from '../components/Race.astro';
     if (state !== 'play' || shot) return;
     aim = toAngle(e);
     shot = { x: SX, y: SY, vx: Math.cos(aim) * 3, vy: Math.sin(aim) * 3 };
+    hop = 14; sfx.shoot();
   };
 
   const game = race('bubble', {
     seconds: 120,
-    start(r) { rand = r; b = newBoard(rand); shots = score = 0; shot = null; cur = pick(); next = pick(); state = 'play'; },
+    start(r) { rand = r; b = newBoard(rand); shots = score = 0; shot = null; parts = []; cur = pick(); next = pick(); state = 'play'; },
     stop() { if (state === 'play') state = 'idle'; shot = null; },
   });
   frame();

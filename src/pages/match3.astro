@@ -12,25 +12,29 @@ import Race from '../components/Race.astro';
   .board { display:grid; grid-template-columns:repeat(8,1fr); gap:4px; max-width:440px; margin:12px auto; }
   .board button { aspect-ratio:1; font-size:clamp(20px,6vw,34px); padding:0; background:var(--card); transition:transform .15s; }
   .board button.sel { outline:3px solid var(--pink); transform:scale(1.1); }
-  .board button.pop { transform:scale(0); }
+  .board button.pop { transform:scale(0) rotate(90deg); }
+  .board button.fall { animation: fall .25s ease-in; }
+  @keyframes fall { from { transform: translateY(-60%); opacity: .3; } }
 </style>
 
 <script>
   import { race } from '../lib/race.js';
   import { N, newBoard, findMatches, collapse } from '../lib/match3.js';
   import { sleep } from '../lib/room.js';
+  import { sfx } from '../lib/fx.js';
 
   const FRUITS = ['🍓', '🍋', '🍇', '🍊', '🫐', '🍏'];
   const el = document.getElementById('board');
   let g = null, rand, sel = null, busy = true, over = true, score = 0;
 
-  function draw(hit = new Set()) {
+  function draw(hit = new Set(), fresh = new Set()) {
     el.replaceChildren(...g.flatMap((row, r) => row.map((k, c) => {
       const b = document.createElement('button');
       b.textContent = FRUITS[k];
       b.ariaLabel = `row ${r + 1} column ${c + 1}`;
       if (sel && sel[0] === r && sel[1] === c) b.className = 'sel';
       if (hit.has(`${r},${c}`)) b.className = 'pop';
+      if (fresh.has(`${r},${c}`)) b.className = 'fall';
       b.onclick = () => tap(r, c);
       return b;
     })));
@@ -38,21 +42,22 @@ import Race from '../components/Race.astro';
 
   async function tap(r, c) {
     if (busy) return;
-    if (!sel) { sel = [r, c]; return draw(); }
+    if (!sel) { sel = [r, c]; sfx.tap(); return draw(); }
     const [r0, c0] = sel;
     sel = null;
     if (Math.abs(r - r0) + Math.abs(c - c0) !== 1) return draw();
     busy = true;
     const swap = () => ([g[r][c], g[r0][c0]] = [g[r0][c0], g[r][c]]);
-    swap(); draw();
+    swap(); draw(); sfx.tap();
     let hit = findMatches(g);
-    if (!hit.size) { await sleep(200); swap(); draw(); }
+    if (!hit.size) { await sleep(200); swap(); draw(); sfx.bad(); }
     for (let combo = 1; hit.size && !over; combo++) {
-      await sleep(150); draw(hit); await sleep(200);
+      await sleep(150); draw(hit); sfx.pop(combo); await sleep(200);
       score += hit.size * 10 * combo;
       game.setScore(score);
+      const before = g.map((row) => [...row]);
       collapse(g, hit, rand);
-      draw();
+      draw(undefined, new Set(g.flatMap((row, r) => row.flatMap((k, c) => (k !== before[r][c] ? [`${r},${c}`] : [])))));
       hit = findMatches(g);
     }
     busy = over; // stays locked if the race ended mid-cascade

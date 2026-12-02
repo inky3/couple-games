@@ -12,7 +12,7 @@ export function rack() {
 }
 
 // One physics tick. Returns numbers of balls potted this tick.
-export function tick(balls) {
+export function tick(balls, onHit = () => {}) {
   const potted = [];
   const live = balls.filter((b) => !b.in);
   for (const b of live) {
@@ -33,7 +33,7 @@ export function tick(balls) {
     const nx = dx / d, ny = dy / d, overlap = (BR * 2 - d) / 2;
     a.x -= nx * overlap; a.y -= ny * overlap; b.x += nx * overlap; b.y += ny * overlap;
     const p = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny; // equal-mass elastic collision
-    if (p > 0) { a.vx -= p * nx; a.vy -= p * ny; b.vx += p * nx; b.vy += p * ny; }
+    if (p > 0) { a.vx -= p * nx; a.vy -= p * ny; b.vx += p * nx; b.vy += p * ny; onHit(p); }
   }
   return potted;
 }

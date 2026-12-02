@@ -1,4 +1,5 @@
 import { joinRoom, me, nameOf } from './room.js';
+import { sfx, bump } from './fx.js';
 
 // Shared engine for guess games. Host makes questions; everyone answers; +1 per correct answer.
 // question = { round, options: [string], answer: index, ...media }
@@ -22,10 +23,12 @@ export function quiz(game, { makeQuestion, showMedia }) {
   function setQ(nq) {
     q = nq; picks = {};
     $('wait').hidden = true;
+    sfx.start();
     showMedia(q, $('media'));
     $('options').replaceChildren(...q.options.map((t, i) => {
       const b = document.createElement('button');
       b.textContent = t;
+      b.style.animation = `popin .3s ${i * 70}ms both`;
       b.onclick = () => { if (picks[me.id] == null) { r.send('guess', { round: q.round, i }); guess(me.id, q.round, i); } };
       return b;
     }));
@@ -36,6 +39,8 @@ export function quiz(game, { makeQuestion, showMedia }) {
     if (!q || round !== q.round || picks[id] != null) return;
     picks[id] = i;
     if (i === q.answer) scores[id] = (scores[id] || 0) + 1;
+    if (id === me.id) (i === q.answer ? sfx.good : sfx.bad)();
+    else sfx.tap();
     renderPicks(); renderScores();
   }
 
@@ -51,7 +56,8 @@ export function quiz(game, { makeQuestion, showMedia }) {
   }
 
   function renderScores() {
-    $('scores').textContent = r.players.map((p) => `${nameOf(r.players, p.id)} ${scores[p.id] || 0}`).join('  ·  ');
+    const text = r.players.map((p) => `${nameOf(r.players, p.id)} ${scores[p.id] || 0}`).join('  ·  ');
+    if ($('scores').textContent !== text) { $('scores').textContent = text; bump($('scores')); }
   }
 
   $('next').onclick = async () => {

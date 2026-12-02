@@ -14,7 +14,7 @@ const { title = 'Couple Games', game = false } = Astro.props;
     <header class="bar">
       <a id="home" href="/">← Games</a>
       <span>Room <b id="roomCode"></b></span>
-      <button id="copy">Copy link</button>
+      <span><button id="mute" aria-label="Toggle sound">🔊</button> <button id="copy">Copy link</button></span>
     </header>
   )}
   <main>
@@ -27,6 +27,10 @@ const { title = 'Couple Games', game = false } = Astro.props;
       import { room } from '../lib/room.js';
       document.getElementById('roomCode').textContent = room;
       (document.getElementById('home') as HTMLAnchorElement).href = '/?room=' + room;
+      const mute = document.getElementById('mute');
+      const showMute = () => { mute.textContent = localStorage.cgMute === '1' ? '🔇' : '🔊'; };
+      showMute();
+      mute.onclick = () => { localStorage.cgMute = localStorage.cgMute === '1' ? '0' : '1'; showMute(); };
       document.getElementById('copy').onclick = async (e) => {
         await navigator.clipboard.writeText(location.href);
         (e.target as HTMLElement).textContent = 'Copied!';
@@ -54,4 +58,13 @@ const { title = 'Couple Games', game = false } = Astro.props;
   .row { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
   canvas { max-width: 100%; touch-action: none; border-radius: 12px; }
   [hidden] { display: none !important; }
+  main { animation: rise .4s ease-out; }
+  button { transition: transform .1s, filter .15s; }
+  button:not(:disabled):hover { filter: brightness(1.12); }
+  button:not(:disabled):active { transform: scale(.93); }
+  @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+  @keyframes popin { from { opacity: 0; transform: scale(.6); } }
+  @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+  @keyframes pulse { 50% { transform: scale(1.08); } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>

@@ -13,24 +13,49 @@ export const me = {
 
 export const nameOf = (players, id) => players.find((p) => p.id === id)?.name || '?';
 
-// One channel per room+game. players[0] (earliest joined) is the host.
+// One channel per room+game. Host = the player promoted by the host (remembered per room), else earliest joined.
 export function joinRoom(game, { onMsg = () => {}, onPlayers = () => {} } = {}) {
   const ch = sb.channel(`${room}-${game}`, { config: { broadcast: { self: false }, presence: { key: me.id } } });
+  const key = 'cgHost:' + room;
   let players = [];
-  ch.on('broadcast', { event: 'm' }, ({ payload }) => onMsg(payload));
+  const hostId = () => (players.some((p) => p.id === localStorage[key]) ? localStorage[key] : players[0]?.id);
+  const send = (type, data = {}) => ch.send({ type: 'broadcast', event: 'm', payload: { type, from: me.id, ...data } });
+
+  function setHost(id) {
+    localStorage[key] = id;
+    render();
+    onPlayers(players);
+  }
+
+  function render() {
+    const el = document.getElementById('players');
+    if (!el || game === 'lobby') return;
+    el.replaceChildren(...players.flatMap((p, i) => {
+      const s = document.createElement('span');
+      s.textContent = `${i ? ' 💞 ' : ''}${p.name}${p.id === hostId() ? ' 👑' : ''}${p.id === me.id ? ' (you)' : ''}`;
+      if (hostId() !== me.id || p.id === me.id) return [s];
+      const b = document.createElement('button');
+      b.className = 'promote';
+      b.textContent = 'Make host';
+      b.onclick = () => { send('host', { id: p.id }); setHost(p.id); };
+      return [s, b];
+    }));
+    if (players.length < 2) el.append(' — send the link to your partner!');
+  }
+
+  ch.on('broadcast', { event: 'm' }, ({ payload }) => (payload.type === 'host' ? setHost(payload.id) : onMsg(payload)));
   ch.on('presence', { event: 'sync' }, () => {
     players = Object.values(ch.presenceState()).map((a) => a[0])
       .sort((a, b) => a.joined - b.joined || (a.id < b.id ? -1 : 1));
-    const el = document.getElementById('players');
-    if (el && game !== 'lobby') el.textContent = players.map((p) => (p.id === me.id ? `${p.name} (you)` : p.name)).join(' 💞 ') +
-      (players.length < 2 ? ' — send the link to your partner!' : '');
+    if (game !== 'lobby' && hostId() === me.id) send('host', { id: me.id }); // tell newcomers who hosts
+    render();
     onPlayers(players);
   });
   ch.subscribe((s) => s === 'SUBSCRIBED' && ch.track({ id: me.id, name: me.name, joined: Date.now() }));
   return {
-    send: (type, data = {}) => ch.send({ type: 'broadcast', event: 'm', payload: { type, from: me.id, ...data } }),
+    send,
     get players() { return players; },
-    isHost: () => players[0]?.id === me.id,
+    isHost: () => hostId() === me.id,
   };
 }
 

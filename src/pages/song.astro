@@ -81,7 +81,13 @@ const themes = {
     audio.play().catch(() => {}); // autoplay may be blocked until a tap
   }
 
+  // Let the answer's song play during the 5s reveal, then fade it out.
   function onReveal(q, el) {
+    const a = audio;
+    a.play().catch(() => {});
+    setTimeout(() => {
+      const fade = setInterval(() => { a.volume = Math.max(0, a.volume - 0.1); if (!a.volume) { clearInterval(fade); a.pause(); } }, 50);
+    }, 4500);
     const img = new Image();
     img.src = q.art;
     img.alt = 'Album cover';
@@ -89,7 +95,7 @@ const themes = {
     el.querySelector('.disc').replaceWith(img);
   }
 
-  quiz('song', { makeQuestion, showMedia, onReveal });
+  quiz('song', { makeQuestion, showMedia, onReveal, revealMs: 5000 });
 </script>
 
 <style is:global>

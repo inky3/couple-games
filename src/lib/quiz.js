@@ -9,7 +9,7 @@ export const points = (correct, ms) => (correct ? Math.round(1000 - 900 * Math.m
 // Host decides when a round is revealed (both answered or time up) and sends everyone the same picks,
 // so scores stay identical on both screens.
 // makeQuestion(used) -> { options: [string], answer: index, ...media }
-export function quiz(game, { makeQuestion, showMedia, onReveal = () => {} }) {
+export function quiz(game, { makeQuestion, showMedia, onReveal = () => {}, revealMs = 3000 }) {
   const $ = (id) => document.getElementById(id);
   let q = null, scores = {}, picks = {}, revealed = false, over = true, t0 = 0, timeout, votes = new Set();
   const used = new Set();
@@ -20,6 +20,8 @@ export function quiz(game, { makeQuestion, showMedia, onReveal = () => {} }) {
       showSetup();
       if (r.isHost()) syncSetup();
       if (r.isHost() && q && !over) checkVotes();
+      clearTimeout(timeout); // host may have changed: only the host runs the round timer
+      if (r.isHost() && q && !revealed && !over) timeout = setTimeout(hostReveal, Math.max(0, TIME - (performance.now() - t0)));
       if (r.isHost() && q) { r.send('state', { q, scores, picks, revealed, over }); if (!revealed) checkAll(); }
     },
     onMsg(m) {
@@ -142,7 +144,7 @@ export function quiz(game, { makeQuestion, showMedia, onReveal = () => {} }) {
       if (over || !q || q.round !== round) return;
       if (round >= q.total) finish();
       else if (r.isHost()) next();
-    }, 3000);
+    }, revealMs);
   }
 
   async function next() {

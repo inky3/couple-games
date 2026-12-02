@@ -1,5 +1,5 @@
 <div id="scores" class="scores"></div>
-<div id="setup" class="card" hidden>
+<fieldset id="setup" class="card" hidden>
   <slot />
   <div class="row" style="align-items:center;margin-top:12px">
     <label for="rounds">Rounds</label>
@@ -9,14 +9,15 @@
     <button id="go">Start ▶</button>
   </div>
   <p id="err" class="err"></p>
-</div>
-<p id="wait">Waiting for the host to pick a theme…</p>
+</fieldset>
+<p id="wait" class="wait">👀 Only the host can change these — waiting for them to start…</p>
 <div id="play" class="card" hidden>
   <div class="timebar"><i id="bar"></i></div>
   <p id="roundNo" class="roundno"></p>
   <div id="media"></div>
   <div id="options" class="opts"></div>
   <p id="status" class="status"></p>
+  <button id="endVote" class="endvote">🏳️ End game</button>
 </div>
 <div id="results" class="card results" hidden></div>
 
@@ -25,6 +26,12 @@
   select { font: inherit; border-radius: 12px; padding: 10px; background: var(--card); color: var(--text); border: 2px solid #4a3463; }
   .timebar { height: 8px; background: #4a3463; border-radius: 8px; overflow: hidden; }
   .timebar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, var(--ok), var(--pink)); }
+  fieldset#setup { border: 0; min-width: 0; }
+  fieldset#setup:disabled { opacity: .75; }
+  fieldset#setup:disabled button, fieldset#setup:disabled input, fieldset#setup:disabled select { cursor: not-allowed; }
+  .wait { color: var(--mute); }
+  .endvote { background: transparent; color: var(--mute); border: 2px solid #4a3463; margin-top: 8px; }
+  .endvote.on { border-color: var(--bad); color: var(--text); }
   .err { color: var(--bad); min-height: 1em; margin: 6px 0 0; }
   .roundno { font-weight: 700; color: var(--mute); }
   .opts { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; }

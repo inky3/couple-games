@@ -11,13 +11,15 @@ export const points = (correct, ms) => (correct ? Math.round(1000 - 900 * Math.m
 // makeQuestion(used) -> { options: [string], answer: index, ...media }
 export function quiz(game, { makeQuestion, showMedia, onReveal = () => {} }) {
   const $ = (id) => document.getElementById(id);
-  let q = null, scores = {}, picks = {}, revealed = false, over = true, t0 = 0, timeout;
+  let q = null, scores = {}, picks = {}, revealed = false, over = true, t0 = 0, timeout, votes = new Set();
   const used = new Set();
 
   const r = joinRoom(game, {
     onPlayers() {
       renderScores();
       showSetup();
+      if (r.isHost()) syncSetup();
+      if (r.isHost() && q && !over) checkVotes();
       if (r.isHost() && q) { r.send('state', { q, scores, picks, revealed, over }); if (!revealed) checkAll(); }
     },
     onMsg(m) {
@@ -36,13 +38,48 @@ export function quiz(game, { makeQuestion, showMedia, onReveal = () => {} }) {
         if (r.isHost()) checkAll();
       }
       if (m.type === 'reveal' && q && m.round === q.round) reveal(m.picks);
+      if (m.type === 'setup' && !r.isHost()) applySetup(m.s);
+      if (m.type === 'vote' && !over) { m.on ? votes.add(m.from) : votes.delete(m.from); renderVotes(); sfx.tap(); if (r.isHost()) checkVotes(); }
+      if (m.type === 'end' && !over) finish();
     },
   });
 
   function showSetup() {
-    $('setup').hidden = !r.isHost() || !over;
+    $('setup').hidden = !over;
+    $('setup').disabled = !r.isHost(); // partner sees the host's choices but can't change them
     $('wait').hidden = r.isHost() || !over;
   }
+
+  // Mirror the host's setup (chips, inputs, shown/hidden rows) onto the partner's screen.
+  const snapshot = () => ({
+    on: [...$('setup').querySelectorAll('button')].map((b) => b.classList.contains('on')),
+    values: [...$('setup').querySelectorAll('input, select')].map((x) => x.value),
+    hidden: [...$('setup').querySelectorAll('[id]')].map((x) => x.hidden),
+  });
+  function applySetup(s) {
+    $('setup').querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', !!s.on[i]));
+    $('setup').querySelectorAll('input, select').forEach((x, i) => { x.value = s.values[i] ?? x.value; });
+    $('setup').querySelectorAll('[id]').forEach((x, i) => { x.hidden = !!s.hidden[i]; });
+  }
+  const syncSetup = () => r.isHost() && r.send('setup', { s: snapshot() });
+  ['click', 'input', 'change'].forEach((ev) => $('setup').addEventListener(ev, () => setTimeout(syncSetup)));
+
+  // End game early: both players must vote.
+  function renderVotes() {
+    const n = r.players.filter((p) => votes.has(p.id)).length;
+    $('endVote').textContent = votes.has(me.id) ? `✋ Voted to end (${n}/${r.players.length}) — tap to cancel` : `🏳️ End game${n ? ` (${n}/${r.players.length})` : ''}`;
+    $('endVote').classList.toggle('on', votes.has(me.id));
+  }
+  function checkVotes() {
+    if (r.players.length && r.players.every((p) => votes.has(p.id))) { r.send('end'); finish(); }
+  }
+  $('endVote').onclick = () => {
+    const on = !votes.has(me.id);
+    on ? votes.add(me.id) : votes.delete(me.id);
+    r.send('vote', { on });
+    renderVotes(); sfx.tap();
+    if (r.isHost()) checkVotes();
+  };
 
   function setQ(nq, sc) {
     q = nq; scores = sc || scores; picks = {}; revealed = false; over = false;
@@ -50,6 +87,7 @@ export function quiz(game, { makeQuestion, showMedia, onReveal = () => {} }) {
     showSetup();
     $('results').hidden = true;
     $('play').hidden = false;
+    renderVotes();
     $('roundNo').textContent = `Round ${q.round} / ${q.total}`;
     bump($('roundNo'));
     sfx.start();
@@ -101,7 +139,7 @@ export function quiz(game, { makeQuestion, showMedia, onReveal = () => {} }) {
     onReveal(q, $('media'));
     const round = q.round;
     setTimeout(() => {
-      if (!q || q.round !== round) return;
+      if (over || !q || q.round !== round) return;
       if (round >= q.total) finish();
       else if (r.isHost()) next();
     }, 3000);
@@ -121,6 +159,7 @@ export function quiz(game, { makeQuestion, showMedia, onReveal = () => {} }) {
 
   function finish() {
     over = true;
+    votes.clear(); renderVotes();
     clearTimeout(timeout);
     const ranked = [...r.players].sort((a, b) => (scores[b.id] || 0) - (scores[a.id] || 0));
     const tie = ranked.length > 1 && (scores[ranked[0].id] || 0) === (scores[ranked[1].id] || 0);
@@ -156,6 +195,8 @@ export function quiz(game, { makeQuestion, showMedia, onReveal = () => {} }) {
     const text = r.players.map((p) => `${p.name} ${scores[p.id] || 0}`).join('  ·  ');
     if ($('scores').textContent !== text) { $('scores').textContent = text; bump($('scores')); }
   }
+
+  showSetup();
 
   $('go').onclick = async () => {
     $('go').disabled = true;

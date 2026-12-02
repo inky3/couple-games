@@ -12,8 +12,9 @@ const themes = {
     {Object.entries(themes).map(([group, list]) => (
       <div class="chips"><b>{group}:</b>{list.map(([label, term]) => <button data-term={term}>{label}</button>)}</div>
     ))}
-    <div class="chips"><b>Artist:</b>
-      <input id="term" value="pop hits" placeholder="Type an artist, e.g. Taylor Swift, BNK48" aria-label="Artist or search term" />
+    <div class="chips"><b>Or:</b><button id="artistBtn">🎤 Choose an artist…</button></div>
+    <div class="chips" id="artistRow" hidden>
+      <input id="artist" placeholder="Type an artist, e.g. Taylor Swift, BNK48" aria-label="Artist name" />
     </div>
   </Quiz>
 </Layout>
@@ -22,12 +23,19 @@ const themes = {
   import { quiz } from '../lib/quiz.js';
   import { shuffle } from '../lib/room.js';
 
-  const term = document.getElementById('term') as HTMLInputElement;
+  // Theme = a genre/era chip (ready to start) or artist mode (type a name first).
+  const artist = document.getElementById('artist') as HTMLInputElement;
+  const artistRow = document.getElementById('artistRow');
   const chips = [...document.querySelectorAll<HTMLButtonElement>('.chips button')];
-  const mark = () => chips.forEach((c) => c.classList.toggle('on', c.dataset.term === term.value));
-  chips.forEach((c) => { c.onclick = () => { term.value = c.dataset.term; mark(); }; });
-  term.oninput = mark;
-  mark();
+  let theme = 'pop hits';
+  const select = (btn) => {
+    chips.forEach((c) => c.classList.toggle('on', c === btn));
+    artistRow.hidden = btn.id !== 'artistBtn';
+    theme = btn.dataset.term || null;
+    if (!theme) artist.focus();
+  };
+  chips.forEach((c) => { c.onclick = () => select(c); });
+  select(chips[0]);
 
   // iTunes Search has no CORS headers, so use its JSONP callback.
   const jsonp = (url) => new Promise((res, rej) => {
@@ -41,21 +49,24 @@ const themes = {
 
   const cache = {};
   async function makeQuestion(used) {
-    const t = term.value.trim() || 'pop hits';
-    if (!cache[t]) {
-      const res = (await jsonp(`https://itunes.apple.com/search?media=music&entity=song&limit=200&country=TH&term=${encodeURIComponent(t)}`)).results;
+    const t = theme || artist.value.trim();
+    const key = (theme ? 't:' : 'a:') + t;
+    if (!t) { artist.focus(); throw new Error('Type an artist first'); }
+    if (!cache[key]) {
+      const by = theme ? '' : '&attribute=artistTerm'; // artist mode: only songs by that artist
+      const res = (await jsonp(`https://itunes.apple.com/search?media=music&entity=song&limit=200&country=TH${by}&term=${encodeURIComponent(t)}`)).results;
       const byLabel = new Map();
       for (const x of res) if (x.previewUrl) byLabel.set(`${x.trackName.replace(/\s*[\(\[].*$/, '')} – ${x.artistName}`, x);
-      cache[t] = byLabel;
+      cache[key] = byLabel;
     }
-    const all = [...cache[t].keys()];
+    const all = [...cache[key].keys()];
     if (all.length < 4) throw new Error('Not enough songs for that theme — try another');
     let fresh = all.filter((k) => !used.has(k));
     if (!fresh.length) { used.clear(); fresh = all; } // ran out: allow repeats
     const label = shuffle(fresh)[0];
     used.add(label);
     const options = shuffle([label, ...shuffle(all.filter((k) => k !== label)).slice(0, 3)]);
-    return { options, answer: options.indexOf(label), url: cache[t].get(label).previewUrl, art: cache[t].get(label).artworkUrl100 };
+    return { options, answer: options.indexOf(label), url: cache[key].get(label).previewUrl, art: cache[key].get(label).artworkUrl100 };
   }
 
   let audio;

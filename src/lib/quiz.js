@@ -114,7 +114,8 @@ export function quiz(game, { makeQuestion, showMedia, onReveal = () => {} }) {
       setQ(nq);
     } catch (e) {
       over = true; showSetup();
-      $('status').textContent = '⚠️ ' + e.message;
+      $('play').hidden = true;
+      $('err').textContent = '⚠️ ' + e.message;
     }
   }
 
@@ -158,7 +159,7 @@ export function quiz(game, { makeQuestion, showMedia, onReveal = () => {} }) {
 
   $('go').onclick = async () => {
     $('go').disabled = true;
-    used.clear(); scores = {}; q = null;
+    used.clear(); scores = {}; q = null; $('err').textContent = '';
     await next();
     $('go').disabled = false;
   };

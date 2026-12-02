@@ -1,20 +1,26 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import Quiz from '../components/Quiz.astro';
+// [label, search term, store country, genre filter]. Only Thai genres use the Thai store.
 const themes = {
-  Genre: [['Pop', 'pop hits'], ['K-pop', 'k-pop'], ['T-pop', 'thai pop'], ['Rock', 'rock'], ['Hip-hop', 'hip hop'], ['R&B', 'r&b'], ['Luk thung', 'ลูกทุ่ง'], ['EDM', 'edm'], ['Anime', 'anime'], ['Disney', 'disney']],
-  Era: [['80s', '80s hits'], ['90s', '90s hits'], ['2000s', '2000s hits'], ['2010s', '2010s hits'], ['2020s', '2020s hits']],
+  Genre: [
+    ['Pop', 'pop hits', 'US', 'pop'], ['K-pop', 'k-pop', 'US', 'k-pop|korean'], ['J-pop', 'j-pop', 'US', 'j-pop|anime|japan'],
+    ['T-pop', 'thai pop', 'TH', ''], ['Rock', 'rock', 'US', 'rock|metal|punk|alternative'], ['Hip-hop', 'hip hop', 'US', 'hip|rap'],
+    ['R&B', 'r&b', 'US', 'r&b|soul'], ['Luk thung', 'ลูกทุ่ง', 'TH', ''], ['EDM', 'edm', 'US', 'dance|electronic|house'],
+    ['Anime', 'anime', 'US', 'anime|j-pop|soundtrack'], ['Disney', 'disney', 'US', 'soundtrack|children'],
+  ],
+  Era: [['80s', '80s hits', 'US', ''], ['90s', '90s hits', 'US', ''], ['2000s', '2000s hits', 'US', ''], ['2010s', '2010s hits', 'US', ''], ['2020s', '2020s hits', 'US', '']],
 };
----
+------
 <Layout title="🎵 Guess the Song" game>
   <Quiz>
     <h3>Pick a theme</h3>
     {Object.entries(themes).map(([group, list]) => (
-      <div class="chips"><b>{group}:</b>{list.map(([label, term]) => <button data-term={term}>{label}</button>)}</div>
+      <div class="chips"><b>{group}:</b>{list.map(([label, term, country, genre]) => <button data-term={term} data-country={country} data-genre={genre}>{label}</button>)}</div>
     ))}
     <div class="chips"><b>Or:</b><button id="artistBtn">🎤 Choose an artist…</button></div>
     <div class="chips" id="artistRow" hidden>
-      <input id="artist" placeholder="Type an artist, e.g. Taylor Swift, BNK48" aria-label="Artist name" />
+      <input id="artist" placeholder="One or more, comma-separated: Joji, Taylor Swift" aria-label="Artist names" />
     </div>
   </Quiz>
 </Layout>
@@ -27,11 +33,11 @@ const themes = {
   const artist = document.getElementById('artist') as HTMLInputElement;
   const artistRow = document.getElementById('artistRow');
   const chips = [...document.querySelectorAll<HTMLButtonElement>('.chips button')];
-  let theme = 'pop hits';
+  let theme = null; // the selected chip's data, or null in artist mode
   const select = (btn) => {
     chips.forEach((c) => c.classList.toggle('on', c === btn));
     artistRow.hidden = btn.id !== 'artistBtn';
-    theme = btn.dataset.term || null;
+    theme = btn.dataset.term ? { ...btn.dataset } : null;
     if (!theme) artist.focus();
   };
   chips.forEach((c) => { c.onclick = () => select(c); });
@@ -48,16 +54,32 @@ const themes = {
   });
 
   const cache = {};
+  // Our proxy first; direct JSONP to iTunes as a fallback (e.g. local dev without the API route).
+  const api = (proxyQs, directQs) => fetch(`/api/itunes?${proxyQs}`)
+    .then((r) => (r.ok ? r.json() : Promise.reject()))
+    .catch(() => jsonp(`https://itunes.apple.com/search?media=music&entity=song&limit=200&${directQs}`))
+    .then((d) => ({ results: [], ...d }));
   async function makeQuestion(used) {
-    const t = theme || artist.value.trim();
-    const key = (theme ? 't:' : 'a:') + t;
-    if (!t) { artist.focus(); throw new Error('Type an artist first'); }
+    const names = theme ? [] : [...new Set(artist.value.split(',').map((n) => n.trim()).filter(Boolean))];
+    if (!theme && !names.length) { artist.focus(); throw new Error('Type at least one artist first'); }
+    const key = theme ? `t:${theme.term}` : `a:${names.join('|').toLowerCase()}`;
     if (!cache[key]) {
-      const by = theme ? '' : '&attribute=artistTerm'; // artist mode: only songs by that artist
-      const qs = `term=${encodeURIComponent(t)}${by}`;
-      // Our proxy first; direct JSONP as a fallback (e.g. local dev without the API route).
-      const res = (await fetch(`/api/itunes?${qs}`).then((r) => (r.ok ? r.json() : Promise.reject()))
-        .catch(() => jsonp(`https://itunes.apple.com/search?media=music&entity=song&limit=200&country=TH&${qs}`))).results;
+      let res;
+      if (theme) {
+        res = (await api(`term=${encodeURIComponent(theme.term)}&country=${theme.country}`,
+          `term=${encodeURIComponent(theme.term)}&country=${theme.country}`)).results;
+        const re = theme.genre && new RegExp(theme.genre, 'i');
+        const fit = re ? res.filter((x) => re.test(x.primaryGenreName || '')) : res;
+        if (fit.length >= 8) res = fit; // keep the genre filter only if it leaves enough songs
+      } else {
+        res = (await Promise.all(names.map(async (n) => {
+          const d = await api(`artist=${encodeURIComponent(n)}`, `term=${encodeURIComponent(n)}&attribute=artistTerm&country=US`);
+          // The proxy already returns only that artist; the direct fallback needs a name check.
+          const songs = 'artist' in d ? d.results : d.results.filter((x) => x.artistName?.toLowerCase().includes(n.toLowerCase()));
+          if (!songs.filter((x) => x.previewUrl).length) throw new Error(`Couldn't find songs by "${n}"`);
+          return shuffle(songs).slice(0, 50); // cap per artist so one big catalogue doesn't drown the others
+        }))).flat();
+      }
       const byLabel = new Map();
       for (const x of res) if (x.previewUrl) byLabel.set(`${x.trackName.replace(/\s*[\(\[].*$/, '')}\n${x.artistName}`, x);
       cache[key] = byLabel;

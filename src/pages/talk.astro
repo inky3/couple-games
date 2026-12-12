@@ -1,0 +1,201 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+<Layout title="🎡 Spin & Talk" game>
+  <p id="turn" class="turn">Waiting for players…</p>
+  <div class="stage">
+    <div class="pointer" aria-hidden="true">▼</div>
+    <div id="wheel" class="wheel" role="img" aria-label="Question wheel"></div>
+    <button id="hub" class="hub" aria-label="Spin the wheel">SPIN</button>
+  </div>
+
+  <div class="row actions">
+    <button id="spin">🎡 Spin the wheel</button>
+    <button id="draw" class="alt">🃏 Draw a random card</button>
+    <button id="next" class="alt" hidden>Next turn ▶</button>
+  </div>
+
+  <div id="qcard" class="qcard" hidden aria-live="polite">
+    <div id="qcat" class="qcat"></div>
+    <p id="qtext" class="qtext"></p>
+    <p id="qwho" class="qwho"></p>
+  </div>
+
+  <div class="row reacts" aria-label="React">
+    {['❤️', '😂', '😮', '👏', '🔥', '🥺'].map((e) => <button class="react" data-e={e} aria-label={`React ${e}`}>{e}</button>)}
+  </div>
+
+  <form id="addForm" class="card add">
+    <label for="custom"><b>✍️ Add your own question</b> <small id="count"></small></label>
+    <div class="row">
+      <input id="custom" maxlength="140" placeholder="e.g. What's my most annoying habit? 😅" />
+      <button>Add</button>
+    </div>
+  </form>
+</Layout>
+
+<style is:global>
+  .turn { font-size: 20px; font-weight: 800; min-height: 1.4em; }
+  .stage { position: relative; width: min(340px, 86vw); aspect-ratio: 1; margin: 8px auto 4px; }
+  .wheel { position: absolute; inset: 0; border-radius: 50%; border: 6px solid #fff2; box-shadow: 0 10px 40px #0008, inset 0 0 0 4px #0003;
+    transition: transform 4s cubic-bezier(.12,.75,.15,1); }
+  .wheel span { position: absolute; left: 50%; top: 50%; transform-origin: 0 0; font-size: clamp(20px, 6vw, 28px); }
+  .pointer { position: absolute; left: 50%; top: -14px; transform: translateX(-50%); z-index: 2; font-size: 30px; color: #fff; text-shadow: 0 3px 8px #000a; }
+  .pointer.wiggle { animation: wiggle .12s infinite; }
+  @keyframes wiggle { 50% { transform: translateX(-50%) rotate(-12deg); } }
+  .hub { position: absolute; left: 50%; top: 50%; width: 26%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; padding: 0;
+    font-weight: 900; letter-spacing: 1px; z-index: 2; box-shadow: 0 0 0 6px #fff3, 0 8px 20px #0007; }
+  .hub:disabled { opacity: 1; background: #2a1a3d; color: #ffffff55; }
+  .hub:not(:disabled) { animation: pulse 1.4s infinite; }
+  .hub:not(:disabled):active { transform: translate(-50%, -50%) scale(.92); }
+  .actions { margin: 10px 0; }
+  .qcard { position: relative; max-width: 460px; margin: 12px auto; padding: 22px 18px; border-radius: 22px; color: #fff;
+    background: linear-gradient(135deg, var(--cat, #7b5cff), #2a1a3dcc); box-shadow: 0 14px 40px #0009;
+    animation: flip .6s cubic-bezier(.2,.9,.3,1.2) both; transform-style: preserve-3d; }
+  @keyframes flip { from { transform: perspective(800px) rotateY(90deg) scale(.8); opacity: 0; } }
+  .qcat { font-weight: 800; opacity: .9; letter-spacing: .5px; }
+  .qtext { font-size: clamp(20px, 5.5vw, 26px); font-weight: 800; line-height: 1.3; margin: 10px 0; }
+  .qwho { margin: 0; opacity: .9; }
+  .react { background: #ffffff14; font-size: 22px; padding: 8px 12px; }
+  .float { position: fixed; bottom: 80px; font-size: 40px; pointer-events: none; z-index: 9; }
+  .add label { display: block; margin-bottom: 8px; }
+  .add input { flex: 1; min-width: 200px; }
+</style>
+
+<script>
+  import { joinRoom, me, nameOf } from '../lib/room.js';
+  import { sfx, confetti } from '../lib/fx.js';
+  import { CATS, wheelCats, spin, cleanCustom } from '../lib/talk.js';
+
+  const $ = (id) => document.getElementById(id);
+  let s = null, spinning = false;
+
+  const r = joinRoom('talk', {
+    onPlayers(ps) {
+      if (s) r.send('state', { s }); // anyone with the game shares it (covers reloads)
+      else if (r.isHost()) setTimeout(() => !s && fresh(), 1200);
+      render();
+    },
+    onMsg(m) {
+      if (m.type === 'state' && (!s || m.s.n >= s.n)) { s = m.s; drawWheel(false); render(); showCard(false); }
+      if (m.type === 'spin') applySpin(m.spin);
+      if (m.type === 'next') { s.turn = m.turn; s.q = null; render(); }
+      if (m.type === 'add' && s) { s.custom.push(cleanCustom(m.text)); drawWheel(false); render(); sfx.tap(); }
+      if (m.type === 'react') floatEmoji(m.e);
+    },
+  });
+
+  function fresh() {
+    s = { custom: [], seen: [], rot: 0, n: 0, q: null, cat: null, turn: r.players[0]?.id || me.id };
+    r.send('state', { s });
+    drawWheel(false); render();
+  }
+
+  function drawWheel(animate) {
+    const cats = wheelCats(s), slice = 360 / cats.length, w = $('wheel');
+    w.style.background = `conic-gradient(${cats.map((c, i) => `${c.color} ${i * slice}deg ${(i + 1) * slice}deg`).join(',')})`;
+    w.replaceChildren(...cats.map((c, i) => {
+      const e = document.createElement('span');
+      const a = (i + 0.5) * slice; // clockwise from the top, same as conic-gradient
+      e.style.transform = `translate(-50%, -50%) rotate(${a}deg) translateY(-${w.clientWidth * 0.33}px) rotate(${-a}deg)`;
+      e.textContent = c.icon;
+      e.title = c.name;
+      return e;
+    }));
+    w.style.transition = animate ? '' : 'none';
+    w.style.transform = `rotate(${s.rot}deg)`;
+    if (!animate) { w.offsetWidth; w.style.transition = ''; }
+  }
+
+  // If the player whose turn it is has left (or is reconnecting), anyone may go.
+  const myTurn = () => s.turn === me.id || !r.players.some((p) => p.id === s.turn);
+
+  function render() {
+    if (!s) return;
+    const mine = myTurn(), name = nameOf(r.players, s.turn);
+    $('turn').textContent = spinning ? '🎡 Spinning…' : s.q ? `🎤 ${mine ? 'Your' : `${name}'s`} turn to answer` : mine ? '🟢 Your turn — spin or draw!' : `⏳ ${name}'s turn to spin`;
+    const canSpin = mine && !spinning && !s.q;
+    ['spin', 'draw', 'hub'].forEach((id) => { ($(id) as HTMLButtonElement).disabled = !canSpin; });
+    $('spin').hidden = $('draw').hidden = !!s.q;
+    $('next').hidden = !s.q || spinning;
+    $('count').textContent = s.custom.length ? `· ${s.custom.length} of your cards on the wheel ✍️` : '';
+    if (!s.q) $('qcard').hidden = true;
+  }
+
+  function showCard(animate) {
+    if (!s?.q) return;
+    const c = CATS.find((x) => x.id === s.cat);
+    const card = $('qcard');
+    card.style.setProperty('--cat', c.color);
+    $('qcat').textContent = `${c.icon} ${c.name}${s.draw ? ' · drawn card' : ''}`;
+    $('qtext').textContent = s.q;
+    $('qwho').textContent = `🎤 ${s.turn === me.id ? 'You answer' : `${nameOf(r.players, s.turn)} answers`}`;
+    card.hidden = false;
+    if (animate) { card.style.animation = 'none'; card.offsetWidth; card.style.animation = ''; }
+  }
+
+  function doSpin(draw) {
+    if (!s || !myTurn() || spinning || s.q) return;
+    const next = spin(structuredClone(s), Math.random, draw);
+    const out = { turn: me.id, rot: next.rot, cat: next.cat, q: next.q, n: next.n, seen: next.seen, draw };
+    r.send('spin', { spin: out });
+    applySpin(out);
+  }
+
+  function applySpin(sp) {
+    if (!s || sp.n <= s.n) return;
+    Object.assign(s, sp);
+    const q = s.q;
+    s.q = null; // hide until the wheel stops
+    spinning = true;
+    $('qcard').hidden = true;
+    render();
+    const dur = sp.draw ? 900 : 4000;
+    $('wheel').style.transitionDuration = dur + 'ms';
+    $('wheel').style.transform = `rotate(${s.rot}deg)`;
+    document.querySelector('.pointer').classList.add('wiggle');
+    for (let t = 0, gap = 50; t < dur - 200; t += gap, gap *= 1.13) setTimeout(sfx.tick, t);
+    setTimeout(() => {
+      spinning = false;
+      s.q = q;
+      document.querySelector('.pointer').classList.remove('wiggle');
+      sfx.good();
+      showCard(true);
+      render();
+    }, dur);
+  }
+
+  function floatEmoji(e) {
+    const f = document.createElement('span');
+    f.className = 'float';
+    f.textContent = e;
+    f.style.left = 15 + Math.random() * 70 + 'vw';
+    document.body.append(f);
+    f.animate([{ transform: 'translateY(0) scale(.6)', opacity: 1 }, { transform: `translateY(-55vh) scale(1.4) rotate(${Math.random() * 60 - 30}deg)`, opacity: 0 }],
+      { duration: 1800, easing: 'ease-out' }).onfinish = () => f.remove();
+    sfx.pop(2);
+  }
+
+  $('spin').onclick = $('hub').onclick = () => doSpin(false);
+  $('draw').onclick = () => doSpin(true);
+  $('next').onclick = () => {
+    const others = r.players.filter((p) => p.id !== s.turn);
+    const turn = (others[0] || r.players[0] || me).id; // pass the turn to the other player
+    r.send('next', { turn });
+    s.turn = turn; s.q = null;
+    sfx.tap(); render();
+  };
+  document.querySelectorAll<HTMLButtonElement>('.react').forEach((b) => {
+    b.onclick = () => { r.send('react', { e: b.dataset.e }); floatEmoji(b.dataset.e); };
+  });
+  $('addForm').onsubmit = (e) => {
+    e.preventDefault();
+    const input = $('custom') as HTMLInputElement, text = cleanCustom(input.value);
+    if (!text || !s) return input.focus();
+    s.custom.push(text);
+    r.send('add', { text });
+    input.value = '';
+    drawWheel(false); render(); sfx.good();
+    if (s.custom.length === 1) confetti(['✍️', '💖', '✨']); // "Our Cards" just joined the wheel
+  };
+</script>

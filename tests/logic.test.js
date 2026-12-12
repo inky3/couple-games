@@ -43,4 +43,19 @@ assert.equal(s.winner, 'A'); // B sank 8 early
 // quiz: faster correct answers score more
 const { points } = await import('../src/lib/quiz.js');
 assert.deepEqual([points(true, 0), points(true, 10000), points(true, 20000), points(false, 0)], [1000, 550, 100, 0]);
+// talk: the slice under the top pointer is the category picked; no repeats until a deck runs out
+const talk = await import('../src/lib/talk.js');
+const st = { custom: [], seen: [], rot: 0 }, rr = rng(9);
+for (let i = 0; i < 200; i++) {
+  talk.spin(st, rr, i % 3 === 0);
+  const cats = talk.wheelCats(st), slice = 360 / cats.length;
+  const under = Math.floor((((-st.rot) % 360) + 360) % 360 / slice);
+  assert.equal(cats[under].id, st.cat, 'pointer lands on picked category');
+}
+assert.ok(!talk.wheelCats(st).some((c) => c.id === 'ours'));
+st.custom.push(talk.cleanCustom('  what   is my habit?  ')); assert.equal(st.custom[0], 'what is my habit?');
+assert.ok(talk.wheelCats(st).some((c) => c.id === 'ours'));
+const fresh = { custom: [], seen: [], rot: 0 }, qs = new Set();
+for (let i = 0; i < 15; i++) { talk.spin(fresh, () => 0.01); qs.add(fresh.q); }
+assert.equal(qs.size, 15, 'no repeat within a deck');
 console.log('all logic checks passed');

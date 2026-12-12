@@ -3,33 +3,49 @@ import Layout from '../layouts/Layout.astro';
 import games from '../lib/games.js';
 ---
 <Layout title="Couple Games 💞">
-  <h1>Couple Games 💞</h1>
-  <div class="card">
+  <header class="hero">
+    <div class="hearts" aria-hidden="true">{['💖', '💕', '✨', '💞', '💗'].map((h, i) => <span style={`--i:${i}`}>{h}</span>)}</div>
+    <h1>Couple Games</h1>
+    <p class="tag">Little games for two — play together from anywhere 💞</p>
+  </header>
+  <div class="card join">
     <div class="row">
       <input id="name" placeholder="Your name" maxlength="16" aria-label="Your name" />
       <input id="room" placeholder="Room code" maxlength="8" aria-label="Room code" style="width:140px;text-transform:uppercase" />
-      <button id="new">New room</button>
+      <button id="new" class="alt">🎲 New room</button>
     </div>
-    <p style="color:var(--mute)">Same room code = same room. Share the link with your partner.</p>
+    <p class="hint">Same room code = same room. Pick a game, then send the link to your partner.</p>
   </div>
   <div class="grid">
-    {games.map(([id, icon, name, desc]) => (
-      <a class="game" data-game={id} href={`/${id}`}>
-        <span class="icon">{icon}</span><b>{name}</b><small>{desc}</small>
+    {games.map(([id, icon, name, desc, color], i) => (
+      <a class="game" data-game={id} href={`/${id}`} style={`--c:${color};--d:${i * 70}ms`}>
+        <span class="icon">{icon}</span>
+        <b>{name}</b>
+        <small>{desc}</small>
+        <span class="go" aria-hidden="true">Play →</span>
       </a>
     ))}
   </div>
 </Layout>
 
 <style>
-  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; }
-  .game { background:var(--card); border-radius:16px; padding:20px; text-decoration:none; color:var(--text); display:flex; flex-direction:column; gap:6px; transition:transform .15s; }
-  .game:hover { transform: translateY(-3px); outline: 2px solid var(--pink); }
-  .icon { font-size: 44px; display: inline-block; }
-  .game { animation: popin .4s both; }
-  .game:nth-child(2) { animation-delay: .07s; } .game:nth-child(3) { animation-delay: .14s; } .game:nth-child(4) { animation-delay: .21s; } .game:nth-child(5) { animation-delay: .28s; }
-  .game:hover .icon { animation: pulse .6s infinite; }
+  .hero { position: relative; padding: 18px 0 6px; }
+  .hero h1 { font-size: clamp(36px, 11vw, 60px); margin: 0; }
+  .tag { color: var(--mute); margin: 4px 0 0; font-weight: 700; }
+  .hearts span { position: absolute; top: 10px; left: calc(12% + var(--i) * 19%); font-size: 22px; opacity: .7; animation: float 3s ease-in-out calc(var(--i) * -.6s) infinite; }
+  .hint { color: var(--mute); margin: 10px 0 0; font-size: 14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:14px; }
+  .game { position: relative; overflow: hidden; text-align: left; border-radius: 22px; padding: 20px; text-decoration: none; color: var(--text);
+    display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line);
+    background: linear-gradient(150deg, color-mix(in srgb, var(--c) 32%, transparent), #2a1a3dcc 60%);
+    box-shadow: 0 10px 30px #0006; animation: popin .45s var(--ease) var(--d) both; transition: transform .25s var(--ease), box-shadow .25s; }
+  .game::after { content: ''; position: absolute; width: 140px; height: 140px; right: -40px; top: -40px; border-radius: 50%; background: var(--c); opacity: .25; filter: blur(30px); }
+  .game:hover { transform: translateY(-5px) rotate(-.5deg); box-shadow: 0 16px 40px #000a, 0 0 0 2px var(--c); }
+  .game:active { transform: scale(.97); }
+  .icon { font-size: 46px; display: inline-block; filter: drop-shadow(0 6px 10px #0006); animation: float 3.2s ease-in-out infinite; }
+  .game b { font-size: 20px; font-weight: 900; }
   small { color: var(--mute); }
+  .go { margin-top: 6px; font-weight: 800; color: var(--c); }
 </style>
 
 <script>

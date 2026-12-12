@@ -19,6 +19,7 @@ import Layout from '../layouts/Layout.astro';
   </div>
   <div class="row">
     <button id="lock" hidden>🔒 Lock in guess</button>
+    <button id="show" class="alt" hidden>👁️ Reveal now</button>
     <button id="next" hidden></button>
   </div>
 
@@ -176,6 +177,7 @@ import Layout from '../layouts/Layout.astro';
     $('aim').value = s.aim;
     $('dial').classList.toggle('aimable', aim);
     $('lock').hidden = !aim;
+    $('show').hidden = !(mine && ph === 'guess'); // uses the dial's current spot if the guess never arrives
 
     const gone = ph !== 'reveal' && ph !== 'idle' && r.players.length && !giverHere();
     $('next').hidden = !(ph === 'reveal' || gone);
@@ -213,6 +215,8 @@ import Layout from '../layouts/Layout.astro';
     sfx.click(6);
     render();
   };
+
+  $('show').onclick = () => s && iGive() && s.phase === 'guess' && reveal(s.guess ?? s.aim);
 
   $('send').onclick = () => {
     if (!s || !iGive() || s.phase !== 'clue') return;

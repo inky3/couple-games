@@ -13,12 +13,10 @@ import Layout from '../layouts/Layout.astro';
   <p id="result" class="result" hidden></p>
 
   <div id="giver" class="row" hidden>
-    <input id="clueIn" maxlength="60" placeholder="Your clue (or just say it out loud)" />
-    <button id="send">🗣️ I said it ▶</button>
     <button id="reroll" class="alt">🔀 Different pair</button>
   </div>
   <div class="row">
-    <button id="lock" hidden>🔒 Lock in guess</button>
+    <button id="lock" hidden>✅ Confirm guess</button>
     <button id="show" class="alt" hidden>👁️ Reveal now</button>
     <button id="next" hidden></button>
   </div>
@@ -98,7 +96,7 @@ import Layout from '../layouts/Layout.astro';
     if (s && next.n > s.n && next.phase !== 'reveal') sfx.tap();
     s = next;
     render();
-    if (done) celebrate();
+    if (done) { celebrate(); const rd = s.round; if (nextGiver() === me.id) setTimeout(() => s.phase === 'reveal' && s.round === rd && startRound(), 5000); }
   }
 
   function fresh() {
@@ -109,7 +107,7 @@ import Layout from '../layouts/Layout.astro';
   function startRound() {
     const next = structuredClone(s);
     next.pair = pickPair(next);
-    Object.assign(next, { n: s.n + 1, round: s.round + 1, phase: 'clue', giver: me.id, clue: '', aim: 50, guess: null, target: null, pts: null });
+    Object.assign(next, { n: s.n + 1, round: s.round + 1, phase: 'guess', giver: me.id, clue: '', aim: 50, guess: null, target: null, pts: null });
     setSecret(next.round, randTarget());
     set(next);
     r.send('state', { s });
@@ -162,8 +160,7 @@ import Layout from '../layouts/Layout.astro';
     $('hi').textContent = s.pair?.[1] || '';
 
     $('role').textContent =
-      ph === 'clue' ? (mine ? '🎯 You give the clue — only you can see where the target is!' : `⏳ ${name} is thinking of a clue…`) :
-      ph === 'guess' ? (mine ? (s.guess == null ? '👀 Watching your partner move the dial…' : '🔒 Locked in!') : s.guess == null ? '🎚️ Slide the dial to where you think the clue points, then lock in.' : '🔒 Locked in!') :
+      ph === 'guess' ? (mine ? (s.guess == null ? '🎯 Only you see the target — give your clue out loud!' : '🔒 Locked in!') : s.guess == null ? '🎚️ Slide the dial to where you think it is, then confirm.' : '🔒 Locked in!') :
       ph === 'reveal' ? `Off by ${Math.abs(s.guess - s.target)}` : '';
 
     $('clue').hidden = !s.clue || ph === 'clue';
@@ -171,7 +168,8 @@ import Layout from '../layouts/Layout.astro';
     $('result').hidden = ph !== 'reveal';
     $('result').textContent = `${['😬 Miss — 0 pts', '👍 +1', '😊 +2 — close!', '🔥 +3 — so close!', '🎯 +4 — bullseye!'][s.pts ?? 0]}`;
 
-    $('giver').hidden = !(mine && ph === 'clue');
+    $('giver').hidden = !(mine && ph === 'guess' && s.guess == null);
+    $('addForm').hidden = !mine; // only the player giving the clue picks pairs
     const aim = canAim();
     $('aim').hidden = !aim;
     $('aim').value = s.aim;
@@ -218,16 +216,7 @@ import Layout from '../layouts/Layout.astro';
 
   $('show').onclick = () => s && iGive() && s.phase === 'guess' && reveal(s.guess ?? s.aim);
 
-  $('send').onclick = () => {
-    if (!s || !iGive() || s.phase !== 'clue') return;
-    const input = $('clueIn') as HTMLInputElement;
-    set({ ...s, n: s.n + 1, phase: 'guess', clue: input.value.replace(/\s+/g, ' ').trim().slice(0, 60) });
-    input.value = ''; $('send').textContent = '🗣️ I said it ▶';
-    r.send('state', { s });
-  };
-  $('clueIn').oninput = () => { $('send').textContent = ($('clueIn') as HTMLInputElement).value.trim() ? 'Send clue ▶' : '🗣️ I said it ▶'; };
-  $('clueIn').onkeydown = (e) => e.key === 'Enter' && $('send').click();
-  $('reroll').onclick = () => iGive() && s.phase === 'clue' && startRound();
+  $('reroll').onclick = () => iGive() && s.phase === 'guess' && s.guess == null && startRound();
 
   $('next').onclick = () => {
     if (!s) return;

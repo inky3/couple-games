@@ -1,0 +1,243 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+<Layout title="🎯 Wavelength" game>
+  <p id="score" class="turn">Waiting for players…</p>
+  <p id="role" class="role"></p>
+
+  <div class="ends"><b id="lo" class="lo"></b><b id="hi" class="hi"></b></div>
+  <svg id="dial" class="dial" viewBox="0 0 300 165" role="img" aria-label="Dial"></svg>
+  <input id="aim" type="range" min="0" max="100" value="50" aria-label="Move the dial" hidden />
+
+  <p id="clue" class="clue" hidden></p>
+  <p id="result" class="result" hidden></p>
+
+  <div id="giver" class="row" hidden>
+    <input id="clueIn" maxlength="60" placeholder="Your clue (or just say it out loud)" />
+    <button id="send">Send clue ▶</button>
+    <button id="reroll" class="alt">🔀 Different pair</button>
+  </div>
+  <div class="row">
+    <button id="lock" hidden>🔒 Lock in guess</button>
+    <button id="next" hidden></button>
+  </div>
+
+  <form id="addForm" class="card add">
+    <label><b>✍️ Add your own pair</b> <small id="count"></small></label>
+    <div class="row">
+      <input id="addLo" maxlength="24" placeholder="One end" />
+      <input id="addHi" maxlength="24" placeholder="Other end" />
+      <button>Add</button>
+    </div>
+    <small>Your pairs are used first.</small>
+  </form>
+</Layout>
+
+<style is:global>
+  .role { min-height: 2.6em; margin: 0 auto 6px; max-width: 460px; }
+  .ends { display: flex; justify-content: space-between; width: min(380px, 94vw); margin: 4px auto 0; font-size: clamp(16px, 4.6vw, 20px); }
+  .lo { color: #ff7ab8; text-align: left; } .hi { color: #6cb6ff; text-align: right; }
+  .dial { display: block; width: min(380px, 94vw); margin: 0 auto; touch-action: none; user-select: none; }
+  .dial.aimable { cursor: grab; }
+  .dial .needle { transition: none; }
+  #aim { width: min(380px, 90vw); }
+  .clue { font-size: clamp(20px, 5.5vw, 26px); font-weight: 800; margin: 10px auto; max-width: 460px; animation: popin .4s both; }
+  .result { font-size: clamp(22px, 6vw, 30px); font-weight: 900; margin: 8px auto; animation: popin .5s both; }
+  .add input { flex: 1; min-width: 140px; }
+</style>
+
+<script>
+  import { joinRoom, me, nameOf, room } from '../lib/room.js';
+  import { sfx, confetti } from '../lib/fx.js';
+  import { MAX_CUSTOM, ZONES, cleanLabel, points, pickPair, randTarget } from '../lib/wave.js';
+
+  const $ = (id) => document.getElementById(id);
+  const CX = 150, CY = 150, R = 130, RI = 96;
+  let s = null, drag = false, lastSend = 0, lastTick = 50;
+
+  // The target lives only in the clue-giver's own tab, never in anything sent to the partner,
+  // so the guesser's browser doesn't have it until the reveal.
+  // shortcut: cleared storage mid-round gives a new target, fine for a party game.
+  const skey = 'cgWave:' + room;
+  const setSecret = (round, t) => (sessionStorage[skey] = JSON.stringify({ round, t }));
+  function getSecret(round) {
+    try { const o = JSON.parse(sessionStorage[skey]); if (o.round === round) return o.t; } catch {}
+    const t = randTarget(); setSecret(round, t); return t;
+  }
+
+  const r = joinRoom('wave', {
+    onPlayers() {
+      if (s) r.send('state', { s }); // anyone with the game shares it (covers reloads); it never holds the target
+      else if (r.isHost()) setTimeout(() => !s && fresh(), 1200);
+      render();
+    },
+    onMsg(m) {
+      if (m.type === 'state' && (!s || m.s.n > s.n || (m.s.n === s.n && s.guess == null))) set(m.s);
+      if (!s) return;
+      if (m.type === 'aim' && s.phase === 'guess' && s.guess == null) { s.aim = m.v; drawDial(); }
+      if (m.type === 'lock' && iGive() && s.phase === 'guess' && s.guess == null) reveal(m.guess);
+      if (m.type === 'next' && s.phase === 'reveal' && nextGiver() === me.id) startRound();
+      if (m.type === 'add' && s.custom.length < MAX_CUSTOM) {
+        const p = (m.pair || []).map(cleanLabel);
+        if (p[0] && p[1]) { s.custom.unshift(p); render(); sfx.tap(); }
+      }
+    },
+  });
+
+  const iGive = () => s.giver === me.id;
+  const giverHere = () => r.players.some((p) => p.id === s.giver);
+  const canAim = () => s && s.phase === 'guess' && !iGive() && s.guess == null;
+  function nextGiver() {
+    const ps = r.players, i = ps.findIndex((p) => p.id === s.giver);
+    return (ps[(i + 1) % ps.length] || { id: me.id }).id;
+  }
+
+  function set(next) {
+    const done = next.phase === 'reveal' && s?.phase !== 'reveal';
+    if (s && next.n > s.n && next.phase !== 'reveal') sfx.tap();
+    s = next;
+    render();
+    if (done) celebrate();
+  }
+
+  function fresh() {
+    s = { custom: [], seen: [], n: 0, round: 0, phase: 'idle', giver: null, pair: null, clue: '', aim: 50, guess: null, target: null, pts: null, score: 0 };
+    startRound();
+  }
+
+  function startRound() {
+    const next = structuredClone(s);
+    next.pair = pickPair(next);
+    Object.assign(next, { n: s.n + 1, round: s.round + 1, phase: 'clue', giver: me.id, clue: '', aim: 50, guess: null, target: null, pts: null });
+    setSecret(next.round, randTarget());
+    set(next);
+    r.send('state', { s });
+  }
+
+  function reveal(guess) {
+    guess = Math.max(0, Math.min(100, Math.round(+guess) || 0));
+    const target = getSecret(s.round), pts = points(guess, target);
+    set({ ...s, n: s.n + 1, phase: 'reveal', guess, target, pts, score: s.score + pts });
+    r.send('state', { s });
+  }
+
+  function celebrate() {
+    if (s.pts >= 3) { sfx.win(); confetti(['🎯', '✨', '💖']); }
+    else if (s.pts > 0) sfx.good();
+    else sfx.bad();
+  }
+
+  // ---- dial ----
+  const pt = (v, rad = R) => { const a = Math.PI * (1 - v / 100); return [CX + rad * Math.cos(a), CY - rad * Math.sin(a)]; };
+  function wedge(t, half, fill) {
+    const lo = Math.max(0, t - half), hi = Math.min(100, t + half);
+    const [x1, y1] = pt(lo), [x2, y2] = pt(hi), [x3, y3] = pt(hi, RI), [x4, y4] = pt(lo, RI);
+    return `<path d="M${x1} ${y1}A${R} ${R} 0 0 1 ${x2} ${y2}L${x3} ${y3}A${RI} ${RI} 0 0 0 ${x4} ${y4}Z" fill="${fill}"/>`;
+  }
+  const ZONE_FILL = ['#7b5cff66', '#b56cffaa', '#ff5fa2dd', '#ffd23f']; // 1..4 points
+  function needle(v, color, w) {
+    const [x, y] = pt(v, R - 6);
+    return `<line class="needle" x1="${CX}" y1="${CY}" x2="${x}" y2="${y}" stroke="${color}" stroke-width="${w}" stroke-linecap="round"/>`;
+  }
+
+  function drawDial() {
+    if (!s || !s.pair) return;
+    const t = s.phase === 'reveal' ? s.target : iGive() && s.phase !== 'idle' ? getSecret(s.round) : null;
+    let g = wedge(50, 50, '#ffffff1c');
+    if (t != null) {
+      g += ZONES.map(([half, pts]) => wedge(t, half, ZONE_FILL[pts - 1])).join('');
+      if (s.phase === 'reveal') g += needle(t, '#ffd23f', 3);
+    }
+    const v = s.phase === 'reveal' || s.guess != null ? s.guess : s.aim;
+    g += needle(v ?? s.aim, '#fff', 5) + `<circle cx="${CX}" cy="${CY}" r="11" fill="#fff"/>`;
+    $('dial').innerHTML = g; // numbers only, labels are set with textContent
+  }
+
+  function render() {
+    if (!s) return;
+    const name = nameOf(r.players, s.giver), mine = iGive(), ph = s.phase;
+    $('score').textContent = `💞 Team score ${s.score} · Round ${s.round}`;
+    $('lo').textContent = s.pair?.[0] || '';
+    $('hi').textContent = s.pair?.[1] || '';
+
+    $('role').textContent =
+      ph === 'clue' ? (mine ? '🎯 You give the clue — only you can see where the target is!' : `⏳ ${name} is thinking of a clue…`) :
+      ph === 'guess' ? (mine ? (s.guess == null ? '👀 Watching your partner move the dial…' : '🔒 Locked in!') : s.guess == null ? '🎚️ Slide the dial to where you think the clue points, then lock in.' : '🔒 Locked in!') :
+      ph === 'reveal' ? `Off by ${Math.abs(s.guess - s.target)}` : '';
+
+    $('clue').hidden = !s.clue || ph === 'clue';
+    $('clue').textContent = `💬 “${s.clue}”`;
+    $('result').hidden = ph !== 'reveal';
+    $('result').textContent = `${['😬 Miss — 0 pts', '👍 +1', '😊 +2 — close!', '🔥 +3 — so close!', '🎯 +4 — bullseye!'][s.pts ?? 0]}`;
+
+    $('giver').hidden = !(mine && ph === 'clue');
+    const aim = canAim();
+    $('aim').hidden = !aim;
+    $('aim').value = s.aim;
+    $('dial').classList.toggle('aimable', aim);
+    $('lock').hidden = !aim;
+
+    const gone = ph !== 'reveal' && ph !== 'idle' && r.players.length && !giverHere();
+    $('next').hidden = !(ph === 'reveal' || gone);
+    $('next').textContent = gone ? `${name} left — start a new round` :
+      nextGiver() === me.id ? 'Next round — you give the clue ▶' : `Next round — ${nameOf(r.players, nextGiver())} gives the clue ▶`;
+    $('count').textContent = s.custom.length ? `· ${s.custom.length} of your pairs` : '';
+    drawDial();
+  }
+
+  // ---- input ----
+  function aimAt(v) {
+    if (!canAim()) return;
+    s.aim = Math.max(0, Math.min(100, Math.round(v)));
+    $('aim').value = s.aim;
+    drawDial();
+    if (Math.abs(s.aim - lastTick) >= 4) { lastTick = s.aim; sfx.tick(); }
+    if (Date.now() - lastSend > 60) { lastSend = Date.now(); r.send('aim', { v: s.aim }); }
+  }
+  function fromEvent(e) {
+    const b = $('dial').getBoundingClientRect();
+    const x = ((e.clientX - b.left) / b.width) * 300, y = ((e.clientY - b.top) / b.height) * 165;
+    const a = Math.atan2(CY - y, x - CX); // 0 = right end, π = left end
+    return 100 * (1 - (a < 0 ? (x < CX ? Math.PI : 0) : a) / Math.PI);
+  }
+  const dial = $('dial');
+  dial.onpointerdown = (e) => { if (!canAim()) return; drag = true; dial.setPointerCapture(e.pointerId); aimAt(fromEvent(e)); };
+  dial.onpointermove = (e) => drag && aimAt(fromEvent(e));
+  dial.onpointerup = dial.onpointercancel = () => { drag = false; };
+  $('aim').oninput = (e) => aimAt(+(e.target as HTMLInputElement).value);
+
+  $('lock').onclick = () => {
+    if (!canAim()) return;
+    s.guess = s.aim;
+    r.send('lock', { guess: s.guess });
+    sfx.click(6);
+    render();
+  };
+
+  $('send').onclick = () => {
+    if (!s || !iGive() || s.phase !== 'clue') return;
+    const input = $('clueIn') as HTMLInputElement;
+    set({ ...s, n: s.n + 1, phase: 'guess', clue: input.value.replace(/\s+/g, ' ').trim().slice(0, 60) });
+    input.value = '';
+    r.send('state', { s });
+  };
+  $('clueIn').onkeydown = (e) => e.key === 'Enter' && $('send').click();
+  $('reroll').onclick = () => iGive() && s.phase === 'clue' && startRound();
+
+  $('next').onclick = () => {
+    if (!s) return;
+    if (s.phase !== 'reveal' || nextGiver() === me.id) startRound();
+    else r.send('next');
+  };
+
+  $('addForm').onsubmit = (e) => {
+    e.preventDefault();
+    const lo = $('addLo') as HTMLInputElement, hi = $('addHi') as HTMLInputElement;
+    const p = [cleanLabel(lo.value), cleanLabel(hi.value)];
+    if (!p[0] || !p[1] || !s || s.custom.length >= MAX_CUSTOM) return (p[0] ? hi : lo).focus();
+    s.custom.unshift(p);
+    r.send('add', { pair: p });
+    lo.value = hi.value = '';
+    sfx.good(); render();
+  };
+</script>

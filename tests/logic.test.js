@@ -58,4 +58,15 @@ assert.ok(talk.wheelCats(st).some((c) => c.id === 'ours'));
 const fresh = { custom: [], seen: [], rot: 0 }, qs = new Set();
 for (let i = 0; i < 15; i++) { talk.spin(fresh, () => 0.01); qs.add(fresh.q); }
 assert.equal(qs.size, 15, 'no repeat within a deck');
+// wavelength: zones score by distance; pairs don't repeat; custom pairs come first
+const wave = await import('../src/lib/wave.js');
+assert.deepEqual([0, 3, 4, 8, 9, 15, 16, 25, 26].map((d) => wave.points(50 + d, 50)), [4, 4, 3, 3, 2, 2, 1, 1, 0]);
+assert.equal(wave.points(10, 50), 0);
+const ws = { custom: [['A', 'B']], seen: [] };
+assert.deepEqual(wave.pickPair(ws, () => 0.5), ['A', 'B']);
+const got = new Set();
+for (let i = 0; i < wave.PAIRS.length; i++) got.add(wave.pickPair(ws, rng(i + 1)).join('|'));
+assert.equal(got.size, wave.PAIRS.length, 'every built-in pair once before any repeat');
+for (let i = 0; i < 500; i++) { const t = wave.randTarget(rng(i)); assert.ok(t >= 8 && t <= 92); }
+assert.equal(wave.cleanLabel('  hi   there  '), 'hi there');
 console.log('all logic checks passed');
